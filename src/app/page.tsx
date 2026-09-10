@@ -142,6 +142,10 @@ export default function Home() {
                     return filtered;
                   });
                 }}
+                onNewDoc={() => {
+                  setCurrentDocId(null);
+                  setHasPdf(false);
+                }}
                 onPdfStateChange={(loaded) => {
                   setHasPdf(loaded);
                   if (loaded && readerWidth === 100) setReaderWidth(50);

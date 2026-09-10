@@ -7,7 +7,7 @@ import 'react-pdf/dist/Page/TextLayer.css';
 import { translateWord, simplifyText } from "@/lib/api";
 import { uploadPdfToGitHub, fetchPdfsFromGitHub } from "@/lib/github";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, FileText, X, Hand, MousePointer2, Cloud, Highlighter } from "lucide-react";
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, FileText, X, Hand, MousePointer2, Cloud, Highlighter, Plus } from "lucide-react";
 
 // Setup PDF worker
 if (typeof window !== "undefined") {
@@ -26,11 +26,13 @@ export function SmartReader({
   onPdfStateChange,
   onLoadNewDoc,
   onCloseDoc,
+  onNewDoc,
 }: { 
   currentDoc?: any;
   onPdfStateChange?: (hasPdf: boolean) => void;
   onLoadNewDoc?: (doc: any) => void;
   onCloseDoc?: () => void;
+  onNewDoc?: () => void;
 }) {
   const [popup, setPopup] = useState<PopupState>({ show: false, x: 0, y: 0, text: "" });
   const [result, setResult] = useState<string | null>(null);
@@ -376,21 +378,22 @@ export function SmartReader({
     <div className="w-full h-full relative" ref={containerRef}>
       
       {!pdfFile ? (
-        <div className="w-full h-full flex flex-col items-center justify-start md:justify-center pt-16 md:pt-8 p-8 text-center bg-background overflow-y-auto">
-          <div className="w-16 h-16 bg-muted rounded-2xl flex items-center justify-center text-foreground mb-4 shrink-0">
-            <FileText size={32} />
+        <div className="w-full h-full flex flex-col items-center justify-start md:justify-center pt-8 md:pt-8 px-4 md:p-8 text-center bg-background overflow-y-auto custom-scrollbar">
+          <div className="w-12 h-12 md:w-16 md:h-16 bg-muted rounded-xl md:rounded-2xl flex items-center justify-center text-foreground mb-3 md:mb-4 shrink-0">
+            <FileText className="w-6 h-6 md:w-8 md:h-8" />
           </div>
-          <h3 className="text-xl font-bold text-foreground mb-6">Yeni Makale Oku</h3>
-          <label className="bg-primary text-primary-foreground px-6 py-2.5 rounded-lg font-medium cursor-pointer hover:opacity-90 transition-opacity mb-4 flex items-center gap-2">
-            <Cloud size={18} />
+          <h3 className="text-lg md:text-xl font-bold text-foreground mb-4 md:mb-6">Yeni Makale Oku</h3>
+          
+          <label className="bg-primary text-primary-foreground px-5 py-3 md:px-6 md:py-4 rounded-xl md:rounded-2xl font-bold text-sm md:text-lg cursor-pointer hover:opacity-90 transition-opacity shadow-lg shadow-primary/25 hover:shadow-primary/40 mb-6 md:mb-8 flex items-center gap-2 md:gap-3">
+            <FileText size={20} className="md:w-6 md:h-6" /> 
             {isUploading && !isUrlLoading ? "Yükleniyor..." : "Cihazdan Yükle"}
             <input type="file" accept="application/pdf" className="hidden" onChange={onFileChange} disabled={isUploading || isUrlLoading} />
           </label>
 
-          <div className="w-full max-w-md mb-8 relative px-4 sm:px-0">
-            <div className="flex items-center gap-4 mb-4">
+          <div className="w-full max-w-md mb-6 md:mb-8 relative px-2 sm:px-0">
+            <div className="flex items-center gap-4 mb-3 md:mb-4">
               <div className="h-px bg-border flex-1" />
-              <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">veya</span>
+              <span className="text-[10px] md:text-xs font-bold text-muted-foreground uppercase tracking-wider">veya</span>
               <div className="h-px bg-border flex-1" />
             </div>
             
@@ -422,11 +425,11 @@ export function SmartReader({
           </div>
 
           {githubPdfs.length > 0 && (
-            <div className="w-full max-w-md border-t border-border pt-6 mt-2">
-              <h4 className="text-sm font-bold text-muted-foreground uppercase tracking-wider mb-4 flex items-center justify-center gap-2">
+            <div className="w-full max-w-md border-t border-border pt-4 md:pt-6 mt-2 pb-6 md:pb-0">
+              <h4 className="text-xs md:text-sm font-bold text-muted-foreground uppercase tracking-wider mb-3 md:mb-4 flex items-center justify-center gap-2">
                 <span className="text-primary">🐙</span> Buluttaki Makalelerim
               </h4>
-              <div className="space-y-2">
+              <div className="space-y-1.5 md:space-y-2">
                 {githubPdfs.map(pdf => (
                   <button
                     key={pdf.name}
@@ -496,7 +499,10 @@ export function SmartReader({
               <span className="text-xs text-muted-foreground w-10 text-center">{Math.round(scale * 100)}%</span>
               <button onClick={() => setScale(s => Math.min(3, s + 0.2))} className="p-1.5 rounded hover:bg-muted text-foreground" title="Yakınlaştır (Ctrl+Scroll)"><ZoomIn size={16} /></button>
               <div className="w-px h-4 bg-border mx-1"></div>
-              <button onClick={() => onCloseDoc && onCloseDoc()} className="p-1.5 rounded hover:bg-red-500/10 text-red-500 transition-colors" title="Makaleyi Kapat">
+              <button onClick={() => onNewDoc && onNewDoc()} className="p-1.5 rounded hover:bg-primary/10 text-primary transition-colors flex items-center gap-1 shrink-0" title="Yeni Makale Ekle">
+                <Plus size={16} />
+              </button>
+              <button onClick={() => onCloseDoc && onCloseDoc()} className="p-1.5 rounded hover:bg-red-500/10 text-red-500 transition-colors shrink-0" title="Makaleyi Kapat">
                 <X size={16} />
               </button>
             </div>

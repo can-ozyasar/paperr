@@ -20,7 +20,7 @@ export function Sidebar({
   onTabChange: (tab: NavTab) => void;
   activeDocs?: WorkspaceDoc[];
   currentDocId?: string | null;
-  onSelectDoc?: (id: string) => void;
+  onSelectDoc?: (id: string | null) => void;
 }) {
   const [isHovered, setIsHovered] = useState(false);
   const { theme, setTheme } = useTheme();
@@ -83,6 +83,16 @@ export function Sidebar({
             <div className={`px-4 py-2 mt-4 transition-opacity duration-200 ${isHovered ? 'opacity-100' : 'opacity-0'}`}>
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Aktif Makaleler</span>
+                <button 
+                  onClick={() => {
+                    if (onSelectDoc) onSelectDoc(null);
+                    onTabChange("reader");
+                  }} 
+                  className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                  title="Yeni Makale Aç"
+                >
+                  <Plus size={14} />
+                </button>
               </div>
               <div className="space-y-1">
                 {activeDocs.map(doc => (
