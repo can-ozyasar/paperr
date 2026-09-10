@@ -58,6 +58,8 @@ export function SmartReader({
   // GitHub State
   const [githubPdfs, setGithubPdfs] = useState<{name: string, download_url: string}[]>([]);
   const [isUploading, setIsUploading] = useState(false);
+  const [urlInput, setUrlInput] = useState("");
+  const [isUrlLoading, setIsUrlLoading] = useState(false);
 
   // Pan Mode State
   const [isPanMode, setIsPanMode] = useState(false);
@@ -129,6 +131,59 @@ export function SmartReader({
       }
     } else {
       toast.error("Lütfen geçerli bir PDF dosyası seçin.");
+    }
+  };
+
+  const handleUrlLoad = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!urlInput.trim()) return;
+
+    try {
+      setIsUrlLoading(true);
+      toast.info("PDF URL'den indiriliyor...");
+
+      const res = await fetch(`/api/proxy-pdf?url=${encodeURIComponent(urlInput.trim())}`);
+      if (!res.ok) {
+        throw new Error(`İndirme başarısız: ${res.statusText}`);
+      }
+
+      const blob = await res.blob();
+      let filename = urlInput.split('/').pop() || "makale.pdf";
+      if (!filename.toLowerCase().endsWith('.pdf')) filename += ".pdf";
+
+      const file = new File([blob], filename, { type: "application/pdf" });
+
+      if (onLoadNewDoc) {
+        onLoadNewDoc({
+          id: Math.random().toString(36).substring(7),
+          name: file.name,
+          url: file
+        });
+      }
+      setPageNumber(1);
+      setResult(null);
+
+      const MAX_MB = 20;
+      if (file.size > MAX_MB * 1024 * 1024) {
+        toast.warning("Dosya çok büyük (20MB+)", {
+          description: "Makale başarıyla açıldı ancak GitHub bulutuna yüklenmeyecek (Performans kısıtı).",
+          duration: 5000,
+        });
+        return;
+      }
+
+      setIsUploading(true);
+      toast.info("PDF buluta (GitHub) yükleniyor...");
+      await uploadPdfToGitHub(file);
+      toast.success("PDF başarıyla buluta yüklendi!");
+      fetchPdfsFromGitHub().then(setGithubPdfs);
+      
+      setUrlInput("");
+    } catch (error: any) {
+      toast.error("URL'den yükleme hatası: " + (error.message || "Bilinmeyen hata"));
+    } finally {
+      setIsUrlLoading(false);
+      setIsUploading(false);
     }
   };
 
@@ -288,11 +343,32 @@ export function SmartReader({
             <FileText size={32} />
           </div>
           <h3 className="text-xl font-bold text-foreground mb-6">Yeni Makale Oku</h3>
-          <label className="bg-primary text-primary-foreground px-6 py-2.5 rounded-lg font-medium cursor-pointer hover:opacity-90 transition-opacity mb-8 flex items-center gap-2">
+          <label className="bg-primary text-primary-foreground px-6 py-2.5 rounded-lg font-medium cursor-pointer hover:opacity-90 transition-opacity mb-4 flex items-center gap-2">
             <Cloud size={18} />
-            {isUploading ? "Yükleniyor..." : "Cihazdan Yükle"}
-            <input type="file" accept="application/pdf" className="hidden" onChange={onFileChange} disabled={isUploading} />
+            {isUploading && !isUrlLoading ? "Yükleniyor..." : "Cihazdan Yükle"}
+            <input type="file" accept="application/pdf" className="hidden" onChange={onFileChange} disabled={isUploading || isUrlLoading} />
           </label>
+
+          <div className="w-full max-w-sm mb-8 relative">
+            <form onSubmit={handleUrlLoad} className="flex gap-2">
+              <input 
+                type="url" 
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                placeholder="https://arxiv.org/pdf/..." 
+                className="flex-1 bg-muted border border-border rounded-lg px-4 py-2 text-sm text-foreground focus:outline-none focus:border-primary transition-colors disabled:opacity-50"
+                disabled={isUploading || isUrlLoading}
+              />
+              <button 
+                type="submit"
+                disabled={!urlInput || isUploading || isUrlLoading}
+                className="bg-secondary text-secondary-foreground px-4 py-2 rounded-lg text-sm font-medium hover:opacity-90 transition-opacity disabled:opacity-50 whitespace-nowrap"
+              >
+                {isUrlLoading ? "İniyor..." : "URL'den Yükle"}
+              </button>
+            </form>
+            <p className="text-[10px] text-muted-foreground mt-2">Makale direkt URL üzerinden çekilir, cihaza indirilmeden buluta yedeklenir.</p>
+          </div>
 
           {githubPdfs.length > 0 && (
             <div className="w-full max-w-md border-t border-border pt-6 mt-2">
