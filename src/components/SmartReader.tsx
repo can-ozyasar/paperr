@@ -27,12 +27,16 @@ export function SmartReader({
   onLoadNewDoc,
   onCloseDoc,
   onNewDoc,
+  activeDocs,
+  onSelectDoc,
 }: { 
   currentDoc?: any;
   onPdfStateChange?: (hasPdf: boolean) => void;
   onLoadNewDoc?: (doc: any) => void;
   onCloseDoc?: () => void;
   onNewDoc?: () => void;
+  activeDocs?: any[];
+  onSelectDoc?: (id: string | null) => void;
 }) {
   const [popup, setPopup] = useState<PopupState>({ show: false, x: 0, y: 0, text: "" });
   const [result, setResult] = useState<string | null>(null);
@@ -378,13 +382,13 @@ export function SmartReader({
     <div className="w-full h-full relative" ref={containerRef}>
       
       {!pdfFile ? (
-        <div className="w-full h-full flex flex-col items-center justify-start md:justify-center pt-8 md:pt-8 px-4 md:p-8 text-center bg-background overflow-y-auto custom-scrollbar">
-          <div className="w-12 h-12 md:w-16 md:h-16 bg-muted rounded-xl md:rounded-2xl flex items-center justify-center text-foreground mb-3 md:mb-4 shrink-0">
+        <div className="w-full h-full flex flex-col items-center justify-center p-4 md:p-8 text-center bg-background overflow-y-auto custom-scrollbar">
+          <div className="w-12 h-12 md:w-16 md:h-16 bg-muted rounded-xl md:rounded-2xl flex items-center justify-center text-foreground mb-3 shrink-0">
             <FileText className="w-6 h-6 md:w-8 md:h-8" />
           </div>
-          <h3 className="text-lg md:text-xl font-bold text-foreground mb-4 md:mb-6">Yeni Makale Oku</h3>
+          <h3 className="text-lg md:text-xl font-bold text-foreground mb-4">Yeni Makale Oku</h3>
           
-          <label className="bg-primary text-primary-foreground px-5 py-3 md:px-6 md:py-4 rounded-xl md:rounded-2xl font-bold text-sm md:text-lg cursor-pointer hover:opacity-90 transition-opacity shadow-lg shadow-primary/25 hover:shadow-primary/40 mb-6 md:mb-8 flex items-center gap-2 md:gap-3">
+          <label className="bg-primary text-primary-foreground px-5 py-3 md:px-6 md:py-4 rounded-xl md:rounded-2xl font-bold text-sm md:text-lg cursor-pointer hover:opacity-90 transition-opacity shadow-lg shadow-primary/25 hover:shadow-primary/40 mb-4 md:mb-8 flex items-center gap-2 md:gap-3">
             <FileText size={20} className="md:w-6 md:h-6" /> 
             {isUploading && !isUrlLoading ? "Yükleniyor..." : "Cihazdan Yükle"}
             <input type="file" accept="application/pdf" className="hidden" onChange={onFileChange} disabled={isUploading || isUrlLoading} />
@@ -455,6 +459,30 @@ export function SmartReader({
         </div>
       ) : (
         <div className="w-full h-full flex flex-col">
+          {/* Mobile Tabs */}
+          {activeDocs && activeDocs.length > 0 && (
+            <div className="md:hidden flex items-center gap-2 px-2 py-2 overflow-x-auto custom-scrollbar border-b border-border bg-muted/30 shrink-0">
+              {activeDocs.map(doc => (
+                <button
+                  key={doc.id}
+                  onClick={() => onSelectDoc && onSelectDoc(doc.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors flex items-center gap-2 ${
+                    currentDoc?.id === doc.id ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground hover:bg-border'
+                  }`}
+                >
+                  <FileText size={12} />
+                  <span className="max-w-[100px] truncate">{doc.name}</span>
+                </button>
+              ))}
+              <button 
+                onClick={() => onNewDoc && onNewDoc()}
+                className="p-1.5 rounded-lg bg-muted text-foreground hover:bg-border transition-colors shrink-0 flex items-center gap-1 text-xs font-bold"
+              >
+                <Plus size={14} /> Yeni
+              </button>
+            </div>
+          )}
+
           {/* PDF Controls */}
           <div className="h-14 md:h-12 bg-background border-b border-border flex items-center justify-between px-2 md:px-4 shrink-0 overflow-x-auto custom-scrollbar gap-2 md:gap-4">
             <div className="flex items-center gap-2">

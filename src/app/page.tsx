@@ -150,6 +150,8 @@ export default function Home() {
                   setHasPdf(loaded);
                   if (loaded && readerWidth === 100) setReaderWidth(50);
                 }} 
+                activeDocs={activeDocs}
+                onSelectDoc={(id) => setCurrentDocId(id)}
               />
             </div>
           </section>
