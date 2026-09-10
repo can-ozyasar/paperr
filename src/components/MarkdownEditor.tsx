@@ -193,7 +193,7 @@ export function MarkdownEditor() {
           <motion.button
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.95 }}
-            onClick={handleSave}
+            onClick={() => handleSave(false)}
             disabled={isSaving}
             className="flex items-center gap-2 px-4 py-1.5 rounded bg-primary text-primary-foreground hover:opacity-90 text-xs font-semibold transition-colors disabled:opacity-50"
           >
