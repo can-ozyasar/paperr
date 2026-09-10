@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { Sidebar, NavTab, WorkspaceDoc } from "@/components/Sidebar";
@@ -22,6 +22,26 @@ export default function Home() {
   const [currentDocId, setCurrentDocId] = useState<string | null>(null);
 
   const currentDoc = activeDocs.find(d => d.id === currentDocId) || null;
+
+  // Sync Input Prefill
+  useEffect(() => {
+    const ghToken = localStorage.getItem("paperr_gh_token");
+    const ghRepo = localStorage.getItem("paperr_gh_repo");
+    const aiToken = localStorage.getItem("paperr_ai_token");
+    
+    if (ghToken) {
+      const el = document.getElementById("gh_token_input") as HTMLInputElement;
+      if (el) el.value = ghToken;
+    }
+    if (ghRepo) {
+      const el = document.getElementById("gh_repo_input") as HTMLInputElement;
+      if (el) el.value = ghRepo;
+    }
+    if (aiToken) {
+      const el = document.getElementById("ai_token_input") as HTMLInputElement;
+      if (el) el.value = aiToken;
+    }
+  }, []);
 
   const startResizing = (mouseDownEvent: React.MouseEvent) => {
     mouseDownEvent.preventDefault();
