@@ -66,6 +66,11 @@ export function SmartReader({
   const [isDragging, setIsDragging] = useState(false);
   const [startX, setStartX] = useState(0);
   const [startY, setStartY] = useState(0);
+  
+  const scaleRef = useRef(scale);
+  useEffect(() => {
+    scaleRef.current = scale;
+  }, [scale]);
   const [scrollLeft, setScrollLeft] = useState(0);
   const [scrollTop, setScrollTop] = useState(0);
 
@@ -337,8 +342,34 @@ export function SmartReader({
       // El modunda değilse varsayılan sayfayı kaydırma (scroll) çalışır.
     };
 
+    let initialDist = 0;
+    let initialScale = 1;
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        initialDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        initialScale = scaleRef.current;
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        e.preventDefault(); // Pinch sırasında sayfanın kaymasını engelle
+        const currentDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        const newScale = Math.min(3, Math.max(0.5, initialScale * (currentDist / initialDist)));
+        setScale(newScale);
+      }
+    };
+
     el.addEventListener("wheel", handleNativeWheel, { passive: false });
-    return () => el.removeEventListener("wheel", handleNativeWheel);
+    el.addEventListener("touchstart", handleTouchStart, { passive: false });
+    el.addEventListener("touchmove", handleTouchMove, { passive: false });
+    
+    return () => {
+      el.removeEventListener("wheel", handleNativeWheel);
+      el.removeEventListener("touchstart", handleTouchStart);
+      el.removeEventListener("touchmove", handleTouchMove);
+    };
   }, [isPanMode]);
 
   return (
@@ -525,21 +556,24 @@ export function SmartReader({
       {/* Smart Popup */}
       {popup.show && !isPanMode && !isDragging && (
         <div
-          className="absolute z-50 transform -translate-x-1/2 -translate-y-full pb-2 shadow-2xl"
-          style={{ left: popup.x, top: popup.y }}
+          className="fixed bottom-4 left-4 right-4 z-[100] md:absolute md:z-50 md:bottom-auto md:left-auto md:right-auto md:transform md:-translate-x-1/2 md:-translate-y-full md:pb-2 shadow-2xl"
+          style={{ 
+            left: typeof window !== 'undefined' && window.innerWidth >= 768 ? popup.x : undefined, 
+            top: typeof window !== 'undefined' && window.innerWidth >= 768 ? popup.y : undefined 
+          }}
         >
-          <div className="bg-background border border-border rounded-lg p-1.5 shadow-xl flex gap-1 min-w-max">
+          <div className="bg-background border border-border rounded-xl md:rounded-lg p-2 md:p-1.5 shadow-2xl flex flex-wrap md:flex-nowrap justify-center gap-1.5 md:gap-1 min-w-max mx-auto max-w-sm md:max-w-none">
             {isLoading ? (
-              <div className="flex items-center justify-center px-4 py-2">
+              <div className="flex items-center justify-center px-4 py-2 w-full">
                 <div className="w-4 h-4 border-2 border-foreground border-t-transparent rounded-full animate-spin"></div>
               </div>
             ) : result ? (
-              <div className="p-2 max-w-[250px]">
+              <div className="p-2 w-full md:max-w-[250px]">
                 <p className="text-sm text-foreground leading-relaxed font-medium">{result}</p>
-                <div className="flex gap-1 mt-3">
+                <div className="flex gap-2 md:gap-1 mt-3">
                   <button
                     onClick={() => handleAddToNote(result)}
-                    className="flex-1 py-1 text-[11px] font-medium text-primary-foreground bg-primary hover:opacity-90 rounded transition-colors"
+                    className="flex-1 py-2 md:py-1 text-xs md:text-[11px] font-bold text-primary-foreground bg-primary hover:opacity-90 rounded-lg md:rounded transition-colors"
                   >
                     Nota Ekle
                   </button>
@@ -548,7 +582,7 @@ export function SmartReader({
                       setResult(null);
                       setPopup((p) => ({ ...p, show: false }));
                     }}
-                    className="flex-1 py-1 text-[11px] font-medium text-foreground bg-muted hover:bg-border rounded transition-colors"
+                    className="flex-1 py-2 md:py-1 text-xs md:text-[11px] font-bold text-foreground bg-muted hover:bg-border rounded-lg md:rounded transition-colors"
                   >
                     Kapat
                   </button>
@@ -558,34 +592,34 @@ export function SmartReader({
               <>
                 <button
                   onClick={handleHighlight}
-                  className="px-3 py-1.5 text-xs text-foreground hover:bg-muted rounded transition-colors font-medium flex items-center gap-1.5"
+                  className="flex-1 md:flex-none justify-center px-3 py-2.5 md:py-1.5 text-xs text-foreground hover:bg-muted rounded-lg md:rounded transition-colors font-medium flex items-center gap-1.5"
                 >
-                  <Highlighter size={14} className="text-yellow-500" /> İşaretle
+                  <Highlighter size={16} className="text-yellow-500" /> <span className="hidden md:inline">İşaretle</span>
                 </button>
-                <div className="w-px bg-border my-1 mx-0.5"></div>
+                <div className="w-px bg-border my-2 md:my-1 mx-0.5 hidden md:block"></div>
                 <button
                   onClick={() => handleAction("translate")}
-                  className="px-3 py-1.5 text-xs text-foreground hover:bg-muted rounded transition-colors font-medium flex items-center gap-1.5"
+                  className="flex-1 md:flex-none justify-center px-3 py-2.5 md:py-1.5 text-xs text-foreground hover:bg-muted rounded-lg md:rounded transition-colors font-medium flex items-center gap-1.5"
                 >
-                  <span className="text-sm">🌐</span> Çevir
+                  <span className="text-base md:text-sm">🌐</span> Çevir
                 </button>
                 <button
                   onClick={() => handleAction("simplify")}
-                  className="px-3 py-1.5 text-xs text-foreground hover:bg-muted rounded transition-colors font-medium flex items-center gap-1.5"
+                  className="flex-1 md:flex-none justify-center px-3 py-2.5 md:py-1.5 text-xs text-foreground hover:bg-muted rounded-lg md:rounded transition-colors font-medium flex items-center gap-1.5"
                 >
-                  <span className="text-sm">✨</span> Basitleştir
+                  <span className="text-base md:text-sm">✨</span> Basit
                 </button>
-                <div className="w-px bg-border my-1 mx-0.5"></div>
+                <div className="w-px bg-border my-2 md:my-1 mx-0.5 hidden md:block"></div>
                 <button
                   onClick={() => handleAddToNote(popup.text)}
-                  className="px-3 py-1.5 text-xs text-primary-foreground bg-primary hover:opacity-90 rounded transition-colors font-medium flex items-center gap-1.5"
+                  className="flex-1 md:flex-none justify-center px-3 py-2.5 md:py-1.5 text-xs text-primary-foreground bg-primary hover:opacity-90 rounded-lg md:rounded transition-colors font-bold flex items-center gap-1.5"
                 >
                   Nota Ekle
                 </button>
               </>
             )}
             
-            <div className="absolute -bottom-1.5 left-1/2 transform -translate-x-1/2 w-3 h-3 bg-background border-b border-r border-border rotate-45"></div>
+            <div className="hidden md:block absolute -bottom-1.5 left-1/2 transform -translate-x-1/2 w-3 h-3 bg-background border-b border-r border-border rotate-45"></div>
           </div>
         </div>
       )}
