@@ -21,7 +21,17 @@ interface PopupState {
   text: string;
 }
 
-export function SmartReader({ onPdfStateChange }: { onPdfStateChange?: (hasPdf: boolean) => void }) {
+export function SmartReader({ 
+  currentDoc,
+  onPdfStateChange,
+  onLoadNewDoc,
+  onCloseDoc,
+}: { 
+  currentDoc?: any;
+  onPdfStateChange?: (hasPdf: boolean) => void;
+  onLoadNewDoc?: (doc: any) => void;
+  onCloseDoc?: () => void;
+}) {
   const [popup, setPopup] = useState<PopupState>({ show: false, x: 0, y: 0, text: "" });
   const [result, setResult] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -33,8 +43,8 @@ export function SmartReader({ onPdfStateChange }: { onPdfStateChange?: (hasPdf: 
   type Highlight = { id: string; rects: HighlightRect[]; scale: number; color: string };
   const [highlights, setHighlights] = useState<Highlight[]>([]);
 
-  // PDF State
-  const [pdfFile, setPdfFile] = useState<File | string | null>(null);
+  // PDF State from props
+  const pdfFile = currentDoc?.url || null;
 
   useEffect(() => {
     if (onPdfStateChange) {
@@ -86,7 +96,13 @@ export function SmartReader({ onPdfStateChange }: { onPdfStateChange?: (hasPdf: 
   const onFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file && file.type === "application/pdf") {
-      setPdfFile(file);
+      if (onLoadNewDoc) {
+        onLoadNewDoc({
+          id: Math.random().toString(36).substring(7),
+          name: file.name,
+          url: file
+        });
+      }
       setPageNumber(1);
       setResult(null);
       
@@ -288,7 +304,13 @@ export function SmartReader({ onPdfStateChange }: { onPdfStateChange?: (hasPdf: 
                   <button
                     key={pdf.name}
                     onClick={() => {
-                      setPdfFile(pdf.download_url);
+                      if (onLoadNewDoc) {
+                        onLoadNewDoc({
+                          id: Math.random().toString(36).substring(7),
+                          name: decodeURIComponent(pdf.name),
+                          url: pdf.download_url
+                        });
+                      }
                       setPageNumber(1);
                     }}
                     className="w-full text-left bg-muted hover:bg-border text-foreground px-4 py-3 rounded-xl transition-colors flex items-center gap-3"
@@ -347,7 +369,7 @@ export function SmartReader({ onPdfStateChange }: { onPdfStateChange?: (hasPdf: 
               <span className="text-xs text-muted-foreground w-10 text-center">{Math.round(scale * 100)}%</span>
               <button onClick={() => setScale(s => Math.min(3, s + 0.2))} className="p-1.5 rounded hover:bg-muted text-foreground" title="Yakınlaştır (Ctrl+Scroll)"><ZoomIn size={16} /></button>
               <div className="w-px h-4 bg-border mx-1"></div>
-              <button onClick={() => setPdfFile(null)} className="p-1.5 rounded hover:bg-red-500/10 text-red-500 transition-colors" title="Makaleyi Kapat">
+              <button onClick={() => onCloseDoc && onCloseDoc()} className="p-1.5 rounded hover:bg-red-500/10 text-red-500 transition-colors" title="Makaleyi Kapat">
                 <X size={16} />
               </button>
             </div>

@@ -18,7 +18,7 @@ type Commit = {
   content: string;
 };
 
-export function MarkdownEditor() {
+export function MarkdownEditor({ docId = "general" }: { docId?: string }) {
   const [activeTab, setActiveTab] = useState<"edit" | "preview">("edit");
   const [content, setContent] = useState<string>("");
   const [history, setHistory] = useState<Commit[]>([]);
@@ -29,19 +29,22 @@ export function MarkdownEditor() {
   const lastSyncedContent = useRef<string>("");
 
   useEffect(() => {
-    // Load note and history
-    const saved = localStorage.getItem("paperr_current_note");
+    // Load note and history based on docId
+    const saved = localStorage.getItem(`paperr_note_${docId}`);
     if (saved) {
       setContent(saved);
-      lastSyncedContent.current = saved; // Set initial sync state to what we loaded
+      lastSyncedContent.current = saved;
     } else {
-      const initialText = "# Makale Notları\n\nBu makaleden öğrendiklerimi buraya yazacağım...\n";
+      const initialText = `# Makale Notları\n\nBu makaleden öğrendiklerimi buraya yazacağım...\n`;
       setContent(initialText);
       lastSyncedContent.current = initialText;
     }
 
-    const savedHistory = localStorage.getItem("paperr_note_history");
+    const savedHistory = localStorage.getItem(`paperr_note_history_${docId}`);
     if (savedHistory) setHistory(JSON.parse(savedHistory));
+  }, [docId]);
+
+  useEffect(() => {
 
     const handleAddToNote = (e: Event) => {
       const customEvent = e as CustomEvent<string>;
@@ -55,7 +58,7 @@ export function MarkdownEditor() {
   useEffect(() => {
     // 1. Hızlı Local Kayıt (500 ms)
     const localTimer = setTimeout(() => {
-      localStorage.setItem("paperr_current_note", content);
+      localStorage.setItem(`paperr_note_${docId}`, content);
     }, 500);
 
     // 2. Debounced GitHub Senkronizasyonu (15 saniye klavye eylemsizliğinden sonra)
@@ -107,7 +110,7 @@ export function MarkdownEditor() {
       };
       const newHistory = [newCommit, ...history].slice(0, 50); // Keep last 50
       setHistory(newHistory);
-      localStorage.setItem("paperr_note_history", JSON.stringify(newHistory));
+      localStorage.setItem(`paperr_note_history_${docId}`, JSON.stringify(newHistory));
 
       // Try GitHub sync if setup
       const firstLine = content.split('\n')[0];

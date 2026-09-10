@@ -7,12 +7,20 @@ import { useTheme } from "next-themes";
 
 export type NavTab = "reader" | "vocab" | "graph" | "sync";
 
+export type WorkspaceDoc = { id: string; name: string; url?: any };
+
 export function Sidebar({
   activeTab,
   onTabChange,
+  activeDocs = [],
+  currentDocId = null,
+  onSelectDoc,
 }: {
   activeTab: NavTab;
   onTabChange: (tab: NavTab) => void;
+  activeDocs?: WorkspaceDoc[];
+  currentDocId?: string | null;
+  onSelectDoc?: (id: string) => void;
 }) {
   const [isHovered, setIsHovered] = useState(false);
   const { theme, setTheme } = useTheme();
@@ -71,14 +79,26 @@ export function Sidebar({
             />
           </nav>
 
-          <div className={`px-4 py-2 mt-4 transition-opacity duration-200 ${isHovered ? 'opacity-100' : 'opacity-0'}`}>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Aktif Not</span>
+          {activeDocs.length > 0 && (
+            <div className={`px-4 py-2 mt-4 transition-opacity duration-200 ${isHovered ? 'opacity-100' : 'opacity-0'}`}>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Aktif Makaleler</span>
+              </div>
+              <div className="space-y-1">
+                {activeDocs.map(doc => (
+                  <NoteItem 
+                    key={doc.id} 
+                    title={doc.name} 
+                    active={currentDocId === doc.id} 
+                    onClick={() => {
+                      if (onSelectDoc) onSelectDoc(doc.id);
+                      onTabChange("reader");
+                    }} 
+                  />
+                ))}
+              </div>
             </div>
-            <div className="space-y-1">
-              <NoteItem title="Çalışma Taslağı" active />
-            </div>
-          </div>
+          )}
         </div>
 
         <div className="p-2 border-t border-border/10 shrink-0 flex flex-col gap-1">
@@ -149,9 +169,10 @@ function MobileNavItem({ icon, label, active, onClick }: { icon: React.ReactNode
   );
 }
 
-function NoteItem({ title, active = false }: { title: string, active?: boolean }) {
+function NoteItem({ title, active = false, onClick }: { title: string, active?: boolean, onClick?: () => void }) {
   return (
     <motion.button 
+      onClick={onClick}
       whileHover={{ scale: 1.02, backgroundColor: "var(--border)" }}
       whileTap={{ scale: 0.98 }}
       className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-sm text-left transition-colors ${active ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}

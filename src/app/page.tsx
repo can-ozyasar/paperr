@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
-import { Sidebar, NavTab } from "@/components/Sidebar";
+import { Sidebar, NavTab, WorkspaceDoc } from "@/components/Sidebar";
 import { MarkdownEditor } from "@/components/MarkdownEditor";
 import { GraphView } from "@/components/GraphView";
 import { VocabularyView } from "@/components/VocabularyView";
@@ -16,6 +16,12 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<NavTab>("reader");
   const [readerWidth, setReaderWidth] = useState(50);
   const [hasPdf, setHasPdf] = useState(false);
+  
+  // Workspace State
+  const [activeDocs, setActiveDocs] = useState<WorkspaceDoc[]>([]);
+  const [currentDocId, setCurrentDocId] = useState<string | null>(null);
+
+  const currentDoc = activeDocs.find(d => d.id === currentDocId) || null;
 
   const startResizing = (mouseDownEvent: React.MouseEvent) => {
     mouseDownEvent.preventDefault();
@@ -66,7 +72,13 @@ export default function Home() {
   return (
     <div className="flex h-screen w-full bg-background overflow-hidden relative text-foreground">
       <CommandPalette onTabChange={setActiveTab} />
-      <Sidebar activeTab={activeTab} onTabChange={setActiveTab} />
+      <Sidebar 
+        activeTab={activeTab} 
+        onTabChange={setActiveTab} 
+        activeDocs={activeDocs}
+        currentDocId={currentDocId}
+        onSelectDoc={setCurrentDocId}
+      />
 
       <main className="flex-1 flex flex-col md:flex-row h-full overflow-hidden relative z-10 p-2 pb-20 md:p-4 md:pb-4">
         
@@ -83,10 +95,38 @@ export default function Home() {
               </div>
             </div>
             <div className="flex-1 relative overflow-hidden">
-              <SmartReader onPdfStateChange={(loaded) => {
-                setHasPdf(loaded);
-                if (loaded && readerWidth === 100) setReaderWidth(50);
-              }} />
+              <SmartReader 
+                currentDoc={currentDoc}
+                onLoadNewDoc={(doc) => {
+                  if (!doc) return;
+                  setActiveDocs(prev => {
+                    const exists = prev.find(d => d.id === doc.id || d.url === doc.url);
+                    if (exists) {
+                      setCurrentDocId(exists.id);
+                      return prev;
+                    }
+                    setCurrentDocId(doc.id);
+                    return [...prev, doc];
+                  });
+                }}
+                onCloseDoc={() => {
+                  if (!currentDocId) return;
+                  setActiveDocs(prev => {
+                    const filtered = prev.filter(d => d.id !== currentDocId);
+                    if (filtered.length > 0) {
+                      setCurrentDocId(filtered[filtered.length - 1].id);
+                    } else {
+                      setCurrentDocId(null);
+                      setHasPdf(false);
+                    }
+                    return filtered;
+                  });
+                }}
+                onPdfStateChange={(loaded) => {
+                  setHasPdf(loaded);
+                  if (loaded && readerWidth === 100) setReaderWidth(50);
+                }} 
+              />
             </div>
           </section>
 
@@ -106,7 +146,7 @@ export default function Home() {
           {/* Markdown Editor (Visible only when PDF is loaded) */}
           {hasPdf && (
             <section style={{ width: typeof window !== 'undefined' && window.innerWidth >= 768 ? `calc(${100 - readerWidth}% - 12px)` : '100%' }} className="h-[50vh] md:h-full glass-panel rounded-2xl flex flex-col overflow-hidden shadow-2xl border border-border relative shrink-0 animate-in fade-in slide-in-from-right-4 duration-300">
-              <MarkdownEditor />
+              <MarkdownEditor docId={currentDocId || undefined} />
             </section>
           )}
         </div>
@@ -132,7 +172,7 @@ export default function Home() {
             <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary to-purple-500" />
             
             <h2 className="text-2xl font-bold mb-2 text-foreground flex items-center gap-2">
-              <span className="text-primary">✨</span> Yapay Zeka (Gemini)
+              <span className="text-primary">🧠</span> Yapay Zeka (Gemini)
             </h2>
             <p className="text-muted-foreground mb-6 text-sm">
               Makaleleri çevirmek ve basitleştirmek için ücretsiz bir Gemini API anahtarı girin.

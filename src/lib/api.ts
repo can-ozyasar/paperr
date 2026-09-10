@@ -163,7 +163,7 @@ Beklenen JSON Formatı:
     console.error("Dictionary API Error", e);
   }
 
-  return { meaning: aiToken ? `Çeviri yapılamadı (API Hatası).` : `"${cleanWord}" için sözlükte sonuç bulunamadı.` };
+  return { meaning: aiToken ? `Çeviri yapılamadı (API Hatası).` : `Cümle çevirisi veya Türkçe kelimeler için lütfen 'Bulut' sekmesinden ücretsiz Gemini API anahtarınızı ekleyin.` };
 };
 
 /**
