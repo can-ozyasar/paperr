@@ -46,6 +46,10 @@ The easiest way to deploy Paperr is to use the [Vercel Platform](https://vercel.
 2. Go to Vercel, click "Add New Project", and import your `paperr` repository.
 3. Click "Deploy".
 
+## License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
 ---
 
 # Türkçe: Paperr 🇹🇷
@@ -85,3 +89,7 @@ Uygulamayı internete açmanın ve canlı olarak kullanmanın en kolay yolu [Ver
 1. Bu projeyi kendi GitHub hesabınıza yükleyin (push).
 2. Vercel'e girip "Add New Project" deyin ve `paperr` reponuzu seçin.
 3. "Deploy" butonuna basın. Birkaç saniye içinde siteniz tüm dünyaya açık hale gelecektir.
+
+## Lisans
+
+Bu proje MIT Lisansı ile lisanslanmıştır. Daha fazla bilgi için [LICENSE](LICENSE) dosyasına göz atabilirsiniz.
