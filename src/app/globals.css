@@ -57,7 +57,7 @@
 
 .tokyo {
   --background: #1a1b26;
-  --foreground: #a9b1d6;
+  --foreground: #c0caf5;
   
   --primary: #7aa2f7;
   --primary-foreground: #1a1b26;
@@ -67,8 +67,8 @@
   
   --border: #414868;
   
-  --muted: #24283b;
-  --muted-foreground: #565f89;
+  --muted: #292e42;
+  --muted-foreground: #a9b1d6;
   
   --accent: #bb9af7;
   --accent-foreground: #1a1b26;
@@ -76,40 +76,40 @@
 
 .nord {
   --background: #2e3440;
-  --foreground: #d8dee9;
+  --foreground: #eceff4;
   
-  --primary: #88c0d0;
+  --primary: #8fbcbb;
   --primary-foreground: #2e3440;
   
   --secondary: #3b4252;
-  --secondary-foreground: #e5e9f0;
+  --secondary-foreground: #eceff4;
   
   --border: #4c566a;
   
-  --muted: #3b4252;
+  --muted: #434c5e;
   --muted-foreground: #d8dee9;
   
-  --accent: #5e81ac;
-  --accent-foreground: #eceff4;
+  --accent: #81a1c1;
+  --accent-foreground: #2e3440;
 }
 
 .sepia {
-  --background: #f4ecd8;
-  --foreground: #2A1B0A;
+  --background: #f4eedc;
+  --foreground: #2b1f13;
   
-  --primary: #b07d47;
-  --primary-foreground: #fff;
+  --primary: #7c4c24;
+  --primary-foreground: #ffffff;
   
-  --secondary: #e9e0c9;
-  --secondary-foreground: #5c4b37;
+  --secondary: #e6dac3;
+  --secondary-foreground: #3d2b1a;
   
-  --border: #d3c4a9;
+  --border: #d4c5a9;
   
-  --muted: #e9e0c9;
-  --muted-foreground: #654D31;
+  --muted: #ebdcc2;
+  --muted-foreground: #5c442a;
   
-  --accent: #faedcd;
-  --accent-foreground: #2A1B0A;
+  --accent: #f2e3c6;
+  --accent-foreground: #2b1f13;
 }
 
 /* Command Palette Styles */

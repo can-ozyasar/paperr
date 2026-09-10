@@ -192,7 +192,7 @@ export default function Home() {
             <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary to-purple-500" />
             
             <h2 className="text-2xl font-bold mb-2 text-foreground flex items-center gap-2">
-              <span className="text-primary">🧠</span> Yapay Zeka (Gemini)
+              <span className="text-primary">💡</span> Yapay Zeka (Gemini)
             </h2>
             <p className="text-muted-foreground mb-6 text-sm">
               Makaleleri çevirmek ve basitleştirmek için ücretsiz bir Gemini API anahtarı girin.
