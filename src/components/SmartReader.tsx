@@ -174,13 +174,20 @@ export function SmartReader({
 
       setIsUploading(true);
       toast.info("PDF buluta (GitHub) yükleniyor...");
-      await uploadPdfToGitHub(file);
-      toast.success("PDF başarıyla buluta yüklendi!");
-      fetchPdfsFromGitHub().then(setGithubPdfs);
+      try {
+        await uploadPdfToGitHub(file);
+        toast.success("PDF başarıyla buluta yüklendi!");
+        fetchPdfsFromGitHub().then(setGithubPdfs);
+      } catch (ghError: any) {
+        toast.error("GitHub Yükleme Hatası", {
+          description: "PDF okuyucuya yüklendi fakat buluta yedeklenemedi. 'Bulut' sekmesindeki yetkilerinizi kontrol edin.",
+          duration: 7000,
+        });
+      }
       
       setUrlInput("");
     } catch (error: any) {
-      toast.error("URL'den yükleme hatası: " + (error.message || "Bilinmeyen hata"));
+      toast.error("URL'den indirme hatası: " + (error.message || "Bilinmeyen hata"));
     } finally {
       setIsUrlLoading(false);
       setIsUploading(false);
@@ -349,25 +356,38 @@ export function SmartReader({
             <input type="file" accept="application/pdf" className="hidden" onChange={onFileChange} disabled={isUploading || isUrlLoading} />
           </label>
 
-          <div className="w-full max-w-sm mb-8 relative">
-            <form onSubmit={handleUrlLoad} className="flex gap-2">
-              <input 
-                type="url" 
-                value={urlInput}
-                onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="https://arxiv.org/pdf/..." 
-                className="flex-1 bg-muted border border-border rounded-lg px-4 py-2 text-sm text-foreground focus:outline-none focus:border-primary transition-colors disabled:opacity-50"
-                disabled={isUploading || isUrlLoading}
-              />
+          <div className="w-full max-w-md mb-8 relative px-4 sm:px-0">
+            <div className="flex items-center gap-4 mb-4">
+              <div className="h-px bg-border flex-1" />
+              <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">veya</span>
+              <div className="h-px bg-border flex-1" />
+            </div>
+            
+            <form onSubmit={handleUrlLoad} className="flex flex-col sm:flex-row gap-2">
+              <div className="relative flex-1">
+                <div className="absolute inset-y-0 left-3 flex items-center pointer-events-none">
+                  <Cloud size={16} className="text-muted-foreground" />
+                </div>
+                <input 
+                  type="url" 
+                  value={urlInput}
+                  onChange={(e) => setUrlInput(e.target.value)}
+                  placeholder="Arxiv vb. PDF linki yapıştır..." 
+                  className="w-full bg-background border border-border rounded-xl pl-9 pr-4 py-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all disabled:opacity-50 shadow-sm"
+                  disabled={isUploading || isUrlLoading}
+                />
+              </div>
               <button 
                 type="submit"
                 disabled={!urlInput || isUploading || isUrlLoading}
-                className="bg-secondary text-secondary-foreground px-4 py-2 rounded-lg text-sm font-medium hover:opacity-90 transition-opacity disabled:opacity-50 whitespace-nowrap"
+                className="bg-foreground text-background px-6 py-3 rounded-xl text-sm font-bold hover:scale-[1.02] active:scale-[0.98] transition-all disabled:opacity-50 disabled:hover:scale-100 whitespace-nowrap shadow-sm"
               >
-                {isUrlLoading ? "İniyor..." : "URL'den Yükle"}
+                {isUrlLoading ? "İniyor..." : "Çek"}
               </button>
             </form>
-            <p className="text-[10px] text-muted-foreground mt-2">Makale direkt URL üzerinden çekilir, cihaza indirilmeden buluta yedeklenir.</p>
+            <p className="text-[11px] text-muted-foreground mt-3 font-medium text-center">
+              Makale cihazınıza inmeden direkt buluta (GitHub) aktarılır.
+            </p>
           </div>
 
           {githubPdfs.length > 0 && (
