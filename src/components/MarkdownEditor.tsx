@@ -26,12 +26,19 @@ export function MarkdownEditor() {
   const [isSaving, setIsSaving] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const lastSyncedContent = useRef<string>("");
 
   useEffect(() => {
     // Load note and history
     const saved = localStorage.getItem("paperr_current_note");
-    if (saved) setContent(saved);
-    else setContent("# Makale Notları\n\nBu makaleden öğrendiklerimi buraya yazacağım...\n");
+    if (saved) {
+      setContent(saved);
+      lastSyncedContent.current = saved; // Set initial sync state to what we loaded
+    } else {
+      const initialText = "# Makale Notları\n\nBu makaleden öğrendiklerimi buraya yazacağım...\n";
+      setContent(initialText);
+      lastSyncedContent.current = initialText;
+    }
 
     const savedHistory = localStorage.getItem("paperr_note_history");
     if (savedHistory) setHistory(JSON.parse(savedHistory));
@@ -46,16 +53,16 @@ export function MarkdownEditor() {
 
   // Auto-save current draft (Local + Debounced GitHub)
   useEffect(() => {
-    // 1. Hızlı Local Kayıt (1 saniye)
+    // 1. Hızlı Local Kayıt (500 ms)
     const localTimer = setTimeout(() => {
       localStorage.setItem("paperr_current_note", content);
-    }, 1000);
+    }, 500);
 
     // 2. Debounced GitHub Senkronizasyonu (15 saniye klavye eylemsizliğinden sonra)
     const githubTimer = setTimeout(() => {
       const token = localStorage.getItem("paperr_gh_token");
-      // Sadece token varsa ve not boş değilse sessizce otomatik kaydet
-      if (token && content.trim() !== "") {
+      // Diff Check: Sadece metin gerçekten değiştiyse ve boş değilse kaydet
+      if (token && content.trim() !== "" && content !== lastSyncedContent.current) {
         handleSave(true);
       }
     }, 15000);
@@ -66,7 +73,29 @@ export function MarkdownEditor() {
     };
   }, [content]);
 
+  // Sayfa kapanırken veya yenilenirken son değişiklikleri kurtar
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      const token = localStorage.getItem("paperr_gh_token");
+      if (token && content.trim() !== "" && content !== lastSyncedContent.current) {
+        // keepalive ile fetch atmak için senkron bir çağrı yapabiliriz, 
+        // fakat tam güvenilirlik için asenkron handleSave'i tetikliyoruz.
+        handleSave(true);
+        // Kullanıcıya uyarı göstermek (bazı tarayıcılarda çalışır)
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [content]);
+
   const handleSave = async (isAutoSave = false) => {
+    if (content === lastSyncedContent.current) {
+      if (!isAutoSave) toast.info("Not zaten güncel.");
+      return;
+    }
+
     setIsSaving(true);
     try {
       // Otomatik kayıt ise geçmişi (history) spamlememek için ayrı bir mantık yapabiliriz,
@@ -87,6 +116,7 @@ export function MarkdownEditor() {
         : 'isimsiz-not';
         
       await saveNoteToGitHub(filename, content);
+      lastSyncedContent.current = content; // Diff check için referansı güncelle
       
       if (!isAutoSave) {
         toast.success("Not versiyonlandı ve GitHub'a kaydedildi!");

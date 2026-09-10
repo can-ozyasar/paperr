@@ -90,6 +90,15 @@ export function SmartReader({ onPdfStateChange }: { onPdfStateChange?: (hasPdf: 
       setPageNumber(1);
       setResult(null);
       
+      const MAX_MB = 20;
+      if (file.size > MAX_MB * 1024 * 1024) {
+        toast.warning("Dosya çok büyük (20MB+)", {
+          description: "Makale başarıyla açıldı ancak GitHub bulutuna yüklenmeyecek (Performans kısıtı).",
+          duration: 5000,
+        });
+        return;
+      }
+
       // Background upload
       setIsUploading(true);
       toast.info("PDF buluta (GitHub) yükleniyor...");

@@ -56,6 +56,7 @@ export const saveNoteToGitHub = async (filename: string, content: string): Promi
     // 3. Create or Update the file
     const putRes = await fetch(apiUrl, {
       method: "PUT",
+      keepalive: true, // Ensures request completes even if tab is closing
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: "application/vnd.github.v3+json",
