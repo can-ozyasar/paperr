@@ -35,6 +35,10 @@ export const metadata: Metadata = {
     address: false,
     telephone: false,
   },
+  icons: {
+    icon: '/icon.png?v=2',
+    apple: '/icon.png?v=2',
+  },
   openGraph: {
     title: "Paperr - Your AI Second Brain for Research",
     description: "Read, translate, simplify, and connect your academic notes with AI. The ultimate smart reader.",

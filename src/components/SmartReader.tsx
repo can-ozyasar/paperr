@@ -376,8 +376,8 @@ export function SmartReader({
     <div className="w-full h-full relative" ref={containerRef}>
       
       {!pdfFile ? (
-        <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-background overflow-y-auto">
-          <div className="w-16 h-16 bg-muted rounded-2xl flex items-center justify-center text-foreground mb-4">
+        <div className="w-full h-full flex flex-col items-center justify-start md:justify-center pt-16 md:pt-8 p-8 text-center bg-background overflow-y-auto">
+          <div className="w-16 h-16 bg-muted rounded-2xl flex items-center justify-center text-foreground mb-4 shrink-0">
             <FileText size={32} />
           </div>
           <h3 className="text-xl font-bold text-foreground mb-6">Yeni Makale Oku</h3>
