@@ -1,0 +1,467 @@
+"use client";
+
+import React, { useState, useEffect, useRef } from "react";
+import { Document, Page, pdfjs } from 'react-pdf';
+import 'react-pdf/dist/Page/AnnotationLayer.css';
+import 'react-pdf/dist/Page/TextLayer.css';
+import { translateWord, simplifyText } from "@/lib/api";
+import { uploadPdfToGitHub, fetchPdfsFromGitHub } from "@/lib/github";
+import { toast } from "sonner";
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, FileText, X, Hand, MousePointer2, Cloud, Highlighter } from "lucide-react";
+
+// Setup PDF worker
+if (typeof window !== "undefined") {
+  pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+}
+
+interface PopupState {
+  show: boolean;
+  x: number;
+  y: number;
+  text: string;
+}
+
+export function SmartReader({ onPdfStateChange }: { onPdfStateChange?: (hasPdf: boolean) => void }) {
+  const [popup, setPopup] = useState<PopupState>({ show: false, x: 0, y: 0, text: "" });
+  const [result, setResult] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const docRef = useRef<HTMLDivElement>(null);
+
+  type HighlightRect = { top: number; left: number; width: number; height: number };
+  type Highlight = { id: string; rects: HighlightRect[]; scale: number; color: string };
+  const [highlights, setHighlights] = useState<Highlight[]>([]);
+
+  // PDF State
+  const [pdfFile, setPdfFile] = useState<File | string | null>(null);
+
+  useEffect(() => {
+    if (onPdfStateChange) {
+      onPdfStateChange(pdfFile !== null);
+    }
+  }, [pdfFile, onPdfStateChange]);
+  const [numPages, setNumPages] = useState<number>(0);
+  const [pageNumber, setPageNumber] = useState<number>(1);
+  const [scale, setScale] = useState<number>(1.2);
+
+  // GitHub State
+  const [githubPdfs, setGithubPdfs] = useState<{name: string, download_url: string}[]>([]);
+  const [isUploading, setIsUploading] = useState(false);
+
+  // Pan Mode State
+  const [isPanMode, setIsPanMode] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [startX, setStartX] = useState(0);
+  const [startY, setStartY] = useState(0);
+  const [scrollLeft, setScrollLeft] = useState(0);
+  const [scrollTop, setScrollTop] = useState(0);
+
+  useEffect(() => {
+    fetchPdfsFromGitHub().then(setGithubPdfs).catch(() => {});
+  }, []);
+
+  // Spacebar toggle for Pan Mode
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && document.activeElement?.tagName !== 'TEXTAREA' && document.activeElement?.tagName !== 'INPUT') {
+        e.preventDefault();
+        setIsPanMode(true);
+      }
+    };
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        setIsPanMode(false);
+        setIsDragging(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+    };
+  }, []);
+
+  const onFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file && file.type === "application/pdf") {
+      setPdfFile(file);
+      setPageNumber(1);
+      setResult(null);
+      
+      // Background upload
+      setIsUploading(true);
+      toast.info("PDF buluta (GitHub) yükleniyor...");
+      try {
+        await uploadPdfToGitHub(file);
+        toast.success("PDF başarıyla buluta yüklendi!");
+        fetchPdfsFromGitHub().then(setGithubPdfs);
+      } catch (err: any) {
+        toast.error("Yükleme hatası: " + (err.message || "Bilinmeyen hata"));
+      } finally {
+        setIsUploading(false);
+      }
+    } else {
+      toast.error("Lütfen geçerli bir PDF dosyası seçin.");
+    }
+  };
+
+  const onDocumentLoadSuccess = ({ numPages }: { numPages: number }) => {
+    setNumPages(numPages);
+  };
+
+  const handleTextSelection = () => {
+    if (isPanMode || isDragging) return; // Disable text selection popups when panning
+    
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed) {
+      if (!isLoading && result === null) {
+        setPopup((prev) => ({ ...prev, show: false }));
+      }
+      return;
+    }
+
+    const text = selection.toString().trim();
+    if (text.length > 0) {
+      const range = selection.getRangeAt(0);
+      const rect = range.getBoundingClientRect();
+      const containerRect = containerRef.current?.getBoundingClientRect();
+
+      if (containerRect) {
+        setPopup({
+          show: true,
+          x: rect.left - containerRect.left + rect.width / 2,
+          y: rect.top - containerRect.top - 10,
+          text,
+        });
+        setResult(null);
+      }
+    }
+  };
+
+  useEffect(() => {
+    document.addEventListener("selectionchange", handleTextSelection);
+    return () => document.removeEventListener("selectionchange", handleTextSelection);
+  }, [isPanMode, isDragging]);
+
+  const handleAction = async (action: "translate" | "simplify") => {
+    setIsLoading(true);
+    setResult(null);
+    try {
+      const selection = window.getSelection();
+      const context = selection?.anchorNode?.textContent || undefined;
+      
+      if (action === "translate") {
+        const res = await translateWord(popup.text, context);
+        setResult(res.meaning);
+      } else {
+        const res = await simplifyText(popup.text);
+        setResult(res);
+      }
+      toast.success(action === "translate" ? "Çeviri tamamlandı." : "Metin basitleştirildi.");
+    } catch (error) {
+      toast.error("İşlem başarısız oldu.");
+      setResult("Bir hata oluştu. Lütfen tekrar deneyin.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleAddToNote = (textToAdd: string) => {
+    const event = new CustomEvent('add-to-note', { detail: `> ${textToAdd}\n\n` });
+    window.dispatchEvent(event);
+    toast.success("Nota eklendi!");
+    setPopup((p) => ({ ...p, show: false }));
+    setResult(null);
+  };
+
+  const handleHighlight = () => {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || !docRef.current) return;
+
+    const range = selection.getRangeAt(0);
+    const clientRects = Array.from(range.getClientRects());
+    const docRect = docRef.current.getBoundingClientRect();
+
+    const rects = clientRects.map(r => ({
+      top: r.top - docRect.top,
+      left: r.left - docRect.left,
+      width: r.width,
+      height: r.height,
+    }));
+
+    const newHighlight: Highlight = {
+      id: Math.random().toString(36).substring(7),
+      rects,
+      scale: scale, // kaydedildiği andaki yakınlaştırma seviyesi
+      color: "#fef08a", // fosforlu sarı
+    };
+
+    setHighlights(prev => [...prev, newHighlight]);
+    setPopup(p => ({ ...p, show: false }));
+    selection.removeAllRanges();
+    toast.success("Metin işaretlendi!");
+  };
+
+  // --- Mouse Panning Handlers ---
+  const handleMouseDown = (e: React.MouseEvent) => {
+    // Pan Mode aktifken (veya orta tekerleğe basıldığında) sürükleme yapılsın
+    if ((isPanMode && e.button === 0) || e.button === 1) {
+      e.preventDefault();
+      setIsDragging(true);
+      if (scrollRef.current) {
+        setStartX(e.pageX - scrollRef.current.offsetLeft);
+        setStartY(e.pageY - scrollRef.current.offsetTop);
+        setScrollLeft(scrollRef.current.scrollLeft);
+        setScrollTop(scrollRef.current.scrollTop);
+      }
+    }
+  };
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (!isDragging || !scrollRef.current) return;
+    e.preventDefault();
+    const x = e.pageX - scrollRef.current.offsetLeft;
+    const y = e.pageY - scrollRef.current.offsetTop;
+    const walkX = (x - startX) * 1.5; // Scroll speed multiplier
+    const walkY = (y - startY) * 1.5;
+    scrollRef.current.scrollLeft = scrollLeft - walkX;
+    scrollRef.current.scrollTop = scrollTop - walkY;
+  };
+
+  const handleMouseUp = () => setIsDragging(false);
+
+  // --- Native Wheel Handler (Fixes preventDefault passive issue) ---
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+
+    const handleNativeWheel = (e: WheelEvent) => {
+      // El modunda (Pan Mode) iken tekerlek yakınlaştırma yapar ve aşağı kaydırmayı engeller.
+      if (isPanMode) {
+        e.preventDefault();
+        if (e.deltaY < 0) {
+          setScale(s => Math.min(3, s + 0.1));
+        } else {
+          setScale(s => Math.max(0.5, s - 0.1));
+        }
+      }
+      // El modunda değilse varsayılan sayfayı kaydırma (scroll) çalışır.
+    };
+
+    el.addEventListener("wheel", handleNativeWheel, { passive: false });
+    return () => el.removeEventListener("wheel", handleNativeWheel);
+  }, [isPanMode]);
+
+  return (
+    <div className="w-full h-full relative" ref={containerRef}>
+      
+      {!pdfFile ? (
+        <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-background overflow-y-auto">
+          <div className="w-16 h-16 bg-muted rounded-2xl flex items-center justify-center text-foreground mb-4">
+            <FileText size={32} />
+          </div>
+          <h3 className="text-xl font-bold text-foreground mb-6">Yeni Makale Oku</h3>
+          <label className="bg-primary text-primary-foreground px-6 py-2.5 rounded-lg font-medium cursor-pointer hover:opacity-90 transition-opacity mb-8 flex items-center gap-2">
+            <Cloud size={18} />
+            {isUploading ? "Yükleniyor..." : "Cihazdan Yükle"}
+            <input type="file" accept="application/pdf" className="hidden" onChange={onFileChange} disabled={isUploading} />
+          </label>
+
+          {githubPdfs.length > 0 && (
+            <div className="w-full max-w-md border-t border-border pt-6 mt-2">
+              <h4 className="text-sm font-bold text-muted-foreground uppercase tracking-wider mb-4 flex items-center justify-center gap-2">
+                <span className="text-primary">🐙</span> Buluttaki Makalelerim
+              </h4>
+              <div className="space-y-2">
+                {githubPdfs.map(pdf => (
+                  <button
+                    key={pdf.name}
+                    onClick={() => {
+                      setPdfFile(pdf.download_url);
+                      setPageNumber(1);
+                    }}
+                    className="w-full text-left bg-muted hover:bg-border text-foreground px-4 py-3 rounded-xl transition-colors flex items-center gap-3"
+                  >
+                    <FileText size={16} className="text-muted-foreground" />
+                    <span className="text-sm font-medium line-clamp-1">{decodeURIComponent(pdf.name)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="w-full h-full flex flex-col">
+          {/* PDF Controls */}
+          <div className="h-14 md:h-12 bg-background border-b border-border flex items-center justify-between px-2 md:px-4 shrink-0 overflow-x-auto custom-scrollbar gap-2 md:gap-4">
+            <div className="flex items-center gap-2">
+              <button 
+                onClick={() => setPageNumber(p => Math.max(1, p - 1))}
+                disabled={pageNumber <= 1}
+                className="p-1.5 rounded hover:bg-muted disabled:opacity-50 text-foreground"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <span className="text-xs font-medium text-foreground min-w-[3rem] text-center">
+                {pageNumber} / {numPages}
+              </span>
+              <button 
+                onClick={() => setPageNumber(p => Math.min(numPages, p + 1))}
+                disabled={pageNumber >= numPages}
+                className="p-1.5 rounded hover:bg-muted disabled:opacity-50 text-foreground"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 border border-border p-0.5 rounded-lg bg-muted/50">
+              <button 
+                onClick={() => setIsPanMode(false)}
+                className={`p-1.5 rounded-md transition-colors ${!isPanMode ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                title="İmleç Aracı (Metin Seçimi)"
+              >
+                <MousePointer2 size={14} />
+              </button>
+              <button 
+                onClick={() => setIsPanMode(true)}
+                className={`p-1.5 rounded-md transition-colors ${isPanMode ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                title="El Aracı (Sürükle) - Kısayol: Space"
+              >
+                <Hand size={14} />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button onClick={() => setScale(s => Math.max(0.5, s - 0.2))} className="p-1.5 rounded hover:bg-muted text-foreground" title="Uzaklaştır (Ctrl+Scroll)"><ZoomOut size={16} /></button>
+              <span className="text-xs text-muted-foreground w-10 text-center">{Math.round(scale * 100)}%</span>
+              <button onClick={() => setScale(s => Math.min(3, s + 0.2))} className="p-1.5 rounded hover:bg-muted text-foreground" title="Yakınlaştır (Ctrl+Scroll)"><ZoomIn size={16} /></button>
+              <div className="w-px h-4 bg-border mx-1"></div>
+              <button onClick={() => setPdfFile(null)} className="p-1.5 rounded hover:bg-red-500/10 text-red-500 transition-colors" title="Makaleyi Kapat">
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+          
+          {/* PDF Document Container */}
+          <div 
+            ref={scrollRef}
+            onMouseDown={handleMouseDown}
+            onMouseMove={handleMouseMove}
+            onMouseUp={handleMouseUp}
+            onMouseLeave={handleMouseUp}
+            className={`flex-1 overflow-auto bg-muted p-4 pdf-container custom-scrollbar relative ${isPanMode || isDragging ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-auto'}`}
+          >
+            <div className="flex justify-center min-w-max min-h-full items-center">
+              <div className="relative" ref={docRef}>
+                <Document
+                  file={pdfFile}
+                  onLoadSuccess={onDocumentLoadSuccess}
+                  loading={<div className="animate-pulse text-muted-foreground mt-10">Makale Yükleniyor...</div>}
+                  className={`drop-shadow-sm transition-transform duration-75 ${isDragging ? 'pointer-events-none' : ''}`}
+                >
+                  <Page 
+                    pageNumber={pageNumber} 
+                    scale={scale} 
+                    renderTextLayer={true} 
+                    renderAnnotationLayer={true}
+                    className="rounded overflow-hidden bg-white"
+                  />
+                </Document>
+
+                {/* HIGHLIGHT OVERLAY */}
+                <div className="absolute top-0 left-0 w-full h-full pointer-events-none z-10" style={{ mixBlendMode: 'multiply' }}>
+                  {highlights.map(h => {
+                    const ratio = scale / h.scale;
+                    return h.rects.map((r, i) => (
+                      <div 
+                        key={`${h.id}-${i}`}
+                        className="absolute rounded-sm opacity-60"
+                        style={{
+                          top: r.top * ratio,
+                          left: r.left * ratio,
+                          width: r.width * ratio,
+                          height: r.height * ratio,
+                          backgroundColor: h.color,
+                        }}
+                      />
+                    ));
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Smart Popup */}
+      {popup.show && !isPanMode && !isDragging && (
+        <div
+          className="absolute z-50 transform -translate-x-1/2 -translate-y-full pb-2 shadow-2xl"
+          style={{ left: popup.x, top: popup.y }}
+        >
+          <div className="bg-background border border-border rounded-lg p-1.5 shadow-xl flex gap-1 min-w-max">
+            {isLoading ? (
+              <div className="flex items-center justify-center px-4 py-2">
+                <div className="w-4 h-4 border-2 border-foreground border-t-transparent rounded-full animate-spin"></div>
+              </div>
+            ) : result ? (
+              <div className="p-2 max-w-[250px]">
+                <p className="text-sm text-foreground leading-relaxed font-medium">{result}</p>
+                <div className="flex gap-1 mt-3">
+                  <button
+                    onClick={() => handleAddToNote(result)}
+                    className="flex-1 py-1 text-[11px] font-medium text-primary-foreground bg-primary hover:opacity-90 rounded transition-colors"
+                  >
+                    Nota Ekle
+                  </button>
+                  <button
+                    onClick={() => {
+                      setResult(null);
+                      setPopup((p) => ({ ...p, show: false }));
+                    }}
+                    className="flex-1 py-1 text-[11px] font-medium text-foreground bg-muted hover:bg-border rounded transition-colors"
+                  >
+                    Kapat
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <button
+                  onClick={handleHighlight}
+                  className="px-3 py-1.5 text-xs text-foreground hover:bg-muted rounded transition-colors font-medium flex items-center gap-1.5"
+                >
+                  <Highlighter size={14} className="text-yellow-500" /> İşaretle
+                </button>
+                <div className="w-px bg-border my-1 mx-0.5"></div>
+                <button
+                  onClick={() => handleAction("translate")}
+                  className="px-3 py-1.5 text-xs text-foreground hover:bg-muted rounded transition-colors font-medium flex items-center gap-1.5"
+                >
+                  <span className="text-sm">🌐</span> Çevir
+                </button>
+                <button
+                  onClick={() => handleAction("simplify")}
+                  className="px-3 py-1.5 text-xs text-foreground hover:bg-muted rounded transition-colors font-medium flex items-center gap-1.5"
+                >
+                  <span className="text-sm">✨</span> Basitleştir
+                </button>
+                <div className="w-px bg-border my-1 mx-0.5"></div>
+                <button
+                  onClick={() => handleAddToNote(popup.text)}
+                  className="px-3 py-1.5 text-xs text-primary-foreground bg-primary hover:opacity-90 rounded transition-colors font-medium flex items-center gap-1.5"
+                >
+                  Nota Ekle
+                </button>
+              </>
+            )}
+            
+            <div className="absolute -bottom-1.5 left-1/2 transform -translate-x-1/2 w-3 h-3 bg-background border-b border-r border-border rotate-45"></div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

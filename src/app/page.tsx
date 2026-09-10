@@ -1,68 +1,165 @@
-import Image from "next/image";
+"use client";
+
+import { useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { toast } from "sonner";
+import { Sidebar, NavTab } from "@/components/Sidebar";
+import { MarkdownEditor } from "@/components/MarkdownEditor";
+import { GraphView } from "@/components/GraphView";
+import { VocabularyView } from "@/components/VocabularyView";
+import { CommandPalette } from "@/components/CommandPalette";
+import dynamic from "next/dynamic";
+
+const SmartReader = dynamic(() => import("@/components/SmartReader").then(mod => mod.SmartReader), { ssr: false });
 
 export default function Home() {
+  const [activeTab, setActiveTab] = useState<NavTab>("reader");
+  const [readerWidth, setReaderWidth] = useState(50);
+  const [hasPdf, setHasPdf] = useState(false);
+
+  const startResizing = (mouseDownEvent: React.MouseEvent) => {
+    mouseDownEvent.preventDefault();
+    const startX = mouseDownEvent.clientX;
+    const startWidth = readerWidth;
+    
+    const doDrag = (mouseMoveEvent: MouseEvent) => {
+      const deltaX = mouseMoveEvent.clientX - startX;
+      // Calculate percentage width change based on window.innerWidth
+      const deltaWidth = (deltaX / window.innerWidth) * 100;
+      setReaderWidth(Math.min(Math.max(startWidth + deltaWidth, 20), 80)); // min 20%, max 80%
+    };
+
+    const stopDrag = () => {
+      document.removeEventListener('mousemove', doDrag);
+      document.removeEventListener('mouseup', stopDrag);
+      document.body.style.cursor = 'default';
+      document.body.style.userSelect = 'auto';
+    };
+
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    document.addEventListener('mousemove', doDrag);
+    document.addEventListener('mouseup', stopDrag);
+  };
+
+  const handleSaveSettings = () => {
+    const token = (document.getElementById('gh_token_input') as HTMLInputElement).value;
+    const repo = (document.getElementById('gh_repo_input') as HTMLInputElement).value;
+    if (token && repo) {
+      localStorage.setItem("paperr_gh_token", token);
+      localStorage.setItem("paperr_gh_repo", repo);
+      toast.success("Ayarlar başarıyla kaydedildi!");
+    } else {
+      toast.error("Lütfen tüm alanları doldurun.");
+    }
+  };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
+    <div className="flex h-screen w-full bg-background overflow-hidden relative text-foreground">
+      <CommandPalette onTabChange={setActiveTab} />
+      <Sidebar activeTab={activeTab} onTabChange={setActiveTab} />
+
+      <main className="flex-1 flex flex-col md:flex-row h-full overflow-hidden relative z-10 p-2 pb-20 md:p-4 md:pb-4">
+        
+        {/* READER TAB */}
+        <div style={{ display: activeTab === "reader" ? "flex" : "none" }} className="flex-1 flex-col md:flex-row h-full w-full animate-in fade-in zoom-in-95 duration-300">
+          
+          <section style={{ width: typeof window !== 'undefined' && window.innerWidth >= 768 ? (hasPdf ? `calc(${readerWidth}% - 12px)` : '100%') : '100%' }} className="h-[50vh] md:h-full glass-panel rounded-2xl flex flex-col overflow-hidden shadow-2xl border border-border relative shrink-0 transition-all duration-300">
+            <div className="h-12 border-b border-border flex items-center px-4 bg-muted shrink-0">
+              <h2 className="text-sm font-medium text-muted-foreground">Akıllı Makale Okuyucu</h2>
+              <div className="ml-auto flex gap-2">
+                <button className="px-3 py-1 rounded bg-foreground/5 hover:bg-foreground/10 text-xs text-muted-foreground transition-colors" onClick={() => toast.info("Sol menüden veya ortadaki alandan PDF yükleyebilirsiniz.")}>
+                  Yardım
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 relative overflow-hidden">
+              <SmartReader onPdfStateChange={(loaded) => {
+                setHasPdf(loaded);
+                if (loaded && readerWidth === 100) setReaderWidth(50);
+              }} />
+            </div>
+          </section>
+
+          {/* Divider (Only visible on desktop when PDF is loaded) */}
+          {hasPdf && (
+            <div 
+              className="hidden md:flex w-6 cursor-col-resize items-center justify-center relative shrink-0 group animate-in fade-in zoom-in"
+              onMouseDown={startResizing}
             >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+              <div className="w-1 h-12 rounded-full bg-border group-hover:bg-primary group-hover:h-24 group-hover:w-1.5 transition-all duration-300" />
+            </div>
+          )}
+
+          {/* Mobile Gap */}
+          {hasPdf && <div className="h-4 md:hidden shrink-0" />}
+
+          {/* Markdown Editor (Visible only when PDF is loaded) */}
+          {hasPdf && (
+            <section style={{ width: typeof window !== 'undefined' && window.innerWidth >= 768 ? `calc(${100 - readerWidth}% - 12px)` : '100%' }} className="h-[50vh] md:h-full glass-panel rounded-2xl flex flex-col overflow-hidden shadow-2xl border border-border relative shrink-0 animate-in fade-in slide-in-from-right-4 duration-300">
+              <MarkdownEditor />
+            </section>
+          )}
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+
+        {/* VOCAB TAB */}
+        <div style={{ display: activeTab === "vocab" ? "block" : "none" }} className="flex-1 h-full w-full relative animate-in fade-in zoom-in-95 duration-300">
+          <div className="glass-panel w-full h-full rounded-2xl overflow-hidden shadow-2xl border border-border">
+            <VocabularyView />
+          </div>
         </div>
+
+        {/* GRAPH TAB */}
+        <div style={{ display: activeTab === "graph" ? "block" : "none" }} className="flex-1 h-full w-full relative animate-in fade-in zoom-in-95 duration-300">
+          <GraphView onNodeClick={(nodeId) => {
+            toast.success(`${nodeId} notu açılıyor...`);
+            setActiveTab("reader");
+          }} />
+        </div>
+
+        {/* SYNC TAB */}
+        <div style={{ display: activeTab === "sync" ? "flex" : "none" }} className="flex-1 h-full w-full items-center justify-center p-4 animate-in fade-in zoom-in-95 duration-300">
+          <div className="glass-panel p-8 rounded-2xl max-w-md w-full border border-border shadow-2xl relative overflow-hidden bg-background">
+            <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary to-purple-500" />
+            <h2 className="text-2xl font-bold mb-2 text-foreground flex items-center gap-2">
+              <span className="text-primary">🐙</span> GitHub Bağlantısı
+            </h2>
+            <p className="text-muted-foreground mb-8 text-sm">
+              Notlarınızı kendi GitHub reponuzda güvenle saklamak için yetkilendirme bilgilerinizi girin.
+            </p>
+            
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">GitHub Personal Access Token (PAT)</label>
+                <input 
+                  type="password" 
+                  id="gh_token_input"
+                  className="w-full bg-muted border border-border rounded-lg px-4 py-2 text-foreground text-sm focus:outline-none focus:border-primary transition-colors"
+                  placeholder="ghp_xxxxxxxxxxxxxxx"
+                />
+                <p className="text-[10px] text-muted-foreground mt-1">Repo yetkisi olan bir token kullanın.</p>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">Depo Adı (Repository)</label>
+                <input 
+                  type="text" 
+                  id="gh_repo_input"
+                  className="w-full bg-muted border border-border rounded-lg px-4 py-2 text-foreground text-sm focus:outline-none focus:border-primary transition-colors"
+                  placeholder="kullaniciadi/ikinci-beyin"
+                />
+              </div>
+              <motion.button 
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={handleSaveSettings}
+                className="w-full bg-primary text-primary-foreground rounded-lg px-4 py-2.5 text-sm font-medium hover:opacity-90 transition-colors shadow-lg mt-4"
+              >
+                Bağlantıyı Kaydet
+              </motion.button>
+            </div>
+          </div>
+        </div>
+
       </main>
     </div>
   );
