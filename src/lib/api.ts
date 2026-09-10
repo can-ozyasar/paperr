@@ -67,13 +67,38 @@ const saveToVocabulary = (word: string, meaning: string, etymology?: string, con
 };
 
 /**
+ * Helper to call Gemini API
+ */
+const callGemini = async (prompt: string, aiToken: string): Promise<string> => {
+  const model = "gemini-2.5-flash-lite"; // User requested model
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${aiToken}`;
+  
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.3 }
+    })
+  });
+
+  if (!response.ok) {
+    const err = await response.json();
+    throw new Error(err.error?.message || "Gemini API Hatası");
+  }
+
+  const data = await response.json();
+  return data.candidates[0].content.parts[0].text;
+};
+
+/**
  * Main API function to translate a single word with engineering context
  */
 export const translateWord = async (word: string, context?: string): Promise<{ meaning: string; etymology?: string }> => {
   const cleanWord = word.trim();
   if (!cleanWord) return { meaning: "" };
 
-  const cacheKey = generateKey(cleanWord, "trans_v2");
+  const cacheKey = generateKey(cleanWord + (context || ""), "trans_gemini");
   const cached = getFromCache(cacheKey);
   
   if (cached) {
@@ -85,7 +110,39 @@ export const translateWord = async (word: string, context?: string): Promise<{ m
 
   console.log("🟠 Fetching from API:", cleanWord);
   
-  // Real API Fetch (Free Dictionary API as fallback for real users)
+  const aiToken = typeof window !== "undefined" ? localStorage.getItem("paperr_ai_token") : null;
+
+  if (aiToken) {
+    try {
+      const prompt = `Sen uzman bir çevirmensin. Bana şu kelimenin/cümlenin Türkçe çevirisini ve etimolojisini (türünü) JSON formatında dön. Başka hiçbir açıklama yapma, sadece JSON dön.
+Kelime/Cümle: "${cleanWord}"
+İçinde geçtiği bağlam (context): "${context || 'Yok'}"
+
+Beklenen JSON Formatı:
+{
+  "meaning": "Türkçe anlamı (bağlama uygun olan)",
+  "etymology": "Kelimenin türü (isim, sıfat vs) veya kökeni kısa bilgi"
+}`;
+      
+      const rawResponse = await callGemini(prompt, aiToken);
+      // Remove markdown json blocks if any
+      const jsonStr = rawResponse.replace(/```json/g, "").replace(/```/g, "").trim();
+      const parsed = JSON.parse(jsonStr);
+      
+      const result = {
+        meaning: parsed.meaning || "Çeviri bulunamadı",
+        etymology: parsed.etymology || "Yapay Zeka"
+      };
+      
+      saveToCache(cacheKey, JSON.stringify(result));
+      saveToVocabulary(cleanWord, result.meaning, result.etymology, context);
+      return result;
+    } catch (e) {
+      console.error("Gemini Translation Error", e);
+    }
+  }
+
+  // Fallback to free dictionary API if no AI token
   try {
     const response = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(cleanWord)}`);
     if (response.ok) {
@@ -103,11 +160,10 @@ export const translateWord = async (word: string, context?: string): Promise<{ m
       return result;
     }
   } catch (e) {
-    console.error("API Error", e);
+    console.error("Dictionary API Error", e);
   }
 
-  const fallbackResult = { meaning: `"${cleanWord}" için sözlükte sonuç bulunamadı.` };
-  return fallbackResult;
+  return { meaning: aiToken ? `Çeviri yapılamadı (API Hatası).` : `"${cleanWord}" için sözlükte sonuç bulunamadı.` };
 };
 
 /**
@@ -117,7 +173,7 @@ export const simplifyText = async (text: string): Promise<string> => {
   const cleanText = text.trim();
   if (!cleanText) return "";
 
-  const cacheKey = generateKey(cleanText, "simp");
+  const cacheKey = generateKey(cleanText, "simp_gemini");
   const cached = getFromCache(cacheKey);
   
   if (cached) {
@@ -127,9 +183,25 @@ export const simplifyText = async (text: string): Promise<string> => {
 
   console.log("🟠 Fetching from API (Simplification)");
   
-  // Gerçek kullanıcı için LLM API Entegrasyon uyarısı
-  const result = `Metin basitleştirme/özetleme işlemi için Yapay Zeka (LLM) API bağlantısı gereklidir. Lütfen sistem ayarlarından geçerli bir API anahtarı ekleyin.`;
+  const aiToken = typeof window !== "undefined" ? localStorage.getItem("paperr_ai_token") : null;
 
-  saveToCache(cacheKey, result);
+  if (aiToken) {
+    try {
+      const prompt = `Sen uzman bir akademisyen ve eğitmensin. Aşağıdaki karmaşık/akademik İngilizce metni sanki lise düzeyinde bir öğrenciye anlatıyormuşsun gibi olabildiğince yalın ve anlaşılır bir şekilde TÜRKÇE'ye çevirerek özetle/basitleştir. Sadece sonucu ver.
+
+Metin:
+"${cleanText}"`;
+      
+      const result = await callGemini(prompt, aiToken);
+      saveToCache(cacheKey, result);
+      return result;
+    } catch (e: any) {
+      console.error("Gemini Simplification Error", e);
+      return `Yapay Zeka Hatası: ${e.message}`;
+    }
+  }
+
+  // Gerçek kullanıcı için LLM API Entegrasyon uyarısı
+  const result = `Metin basitleştirme/özetleme işlemi için Yapay Zeka (LLM) API bağlantısı gereklidir. Lütfen sistem ayarlarından geçerli bir Gemini API anahtarı ekleyin.`;
   return result;
 };

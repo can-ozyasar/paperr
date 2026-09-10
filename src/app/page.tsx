@@ -45,12 +45,21 @@ export default function Home() {
   const handleSaveSettings = () => {
     const token = (document.getElementById('gh_token_input') as HTMLInputElement).value;
     const repo = (document.getElementById('gh_repo_input') as HTMLInputElement).value;
+    const aiToken = (document.getElementById('ai_token_input') as HTMLInputElement).value;
+    
     if (token && repo) {
       localStorage.setItem("paperr_gh_token", token);
       localStorage.setItem("paperr_gh_repo", repo);
+    }
+    
+    if (aiToken) {
+      localStorage.setItem("paperr_ai_token", aiToken);
+    }
+
+    if ((token && repo) || aiToken) {
       toast.success("Ayarlar başarıyla kaydedildi!");
     } else {
-      toast.error("Lütfen tüm alanları doldurun.");
+      toast.error("Lütfen en az bir ayarı doldurun.");
     }
   };
 
@@ -118,13 +127,35 @@ export default function Home() {
         </div>
 
         {/* SYNC TAB */}
-        <div style={{ display: activeTab === "sync" ? "flex" : "none" }} className="flex-1 h-full w-full items-center justify-center p-4 animate-in fade-in zoom-in-95 duration-300">
-          <div className="glass-panel p-8 rounded-2xl max-w-md w-full border border-border shadow-2xl relative overflow-hidden bg-background">
+        <div style={{ display: activeTab === "sync" ? "flex" : "none" }} className="flex-1 h-full w-full items-center justify-center p-4 animate-in fade-in zoom-in-95 duration-300 overflow-y-auto">
+          <div className="glass-panel p-8 rounded-2xl max-w-md w-full border border-border shadow-2xl relative overflow-hidden bg-background my-auto">
             <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary to-purple-500" />
+            
+            <h2 className="text-2xl font-bold mb-2 text-foreground flex items-center gap-2">
+              <span className="text-primary">✨</span> Yapay Zeka (Gemini)
+            </h2>
+            <p className="text-muted-foreground mb-6 text-sm">
+              Makaleleri çevirmek ve basitleştirmek için ücretsiz bir Gemini API anahtarı girin.
+            </p>
+            <div className="space-y-4 mb-8">
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">Gemini API Key</label>
+                <input 
+                  type="password" 
+                  id="ai_token_input"
+                  className="w-full bg-muted border border-border rounded-lg px-4 py-2 text-foreground text-sm focus:outline-none focus:border-primary transition-colors"
+                  placeholder="AIzaSy..."
+                />
+                <p className="text-[10px] text-muted-foreground mt-1">aistudio.google.com adresinden ücretsiz alabilirsiniz.</p>
+              </div>
+            </div>
+
+            <div className="w-full h-px bg-border mb-8" />
+
             <h2 className="text-2xl font-bold mb-2 text-foreground flex items-center gap-2">
               <span className="text-primary">🐙</span> GitHub Bağlantısı
             </h2>
-            <p className="text-muted-foreground mb-8 text-sm">
+            <p className="text-muted-foreground mb-6 text-sm">
               Notlarınızı kendi GitHub reponuzda güvenle saklamak için yetkilendirme bilgilerinizi girin.
             </p>
             
@@ -154,7 +185,7 @@ export default function Home() {
                 onClick={handleSaveSettings}
                 className="w-full bg-primary text-primary-foreground rounded-lg px-4 py-2.5 text-sm font-medium hover:opacity-90 transition-colors shadow-lg mt-4"
               >
-                Bağlantıyı Kaydet
+                Ayarları Kaydet
               </motion.button>
             </div>
           </div>
