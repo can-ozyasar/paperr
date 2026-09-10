@@ -173,9 +173,9 @@ function NoteItem({ title, active = false, onClick }: { title: string, active?: 
   return (
     <motion.button 
       onClick={onClick}
-      whileHover={{ scale: 1.02, backgroundColor: "var(--border)" }}
+      whileHover={{ scale: 1.02 }}
       whileTap={{ scale: 0.98 }}
-      className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-sm text-left transition-colors ${active ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+      className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-sm text-left transition-colors ${active ? "bg-muted text-foreground shadow-sm" : "text-muted-foreground hover:bg-border/50 hover:text-foreground"}`}
     >
       <FileEdit size={14} className="shrink-0 opacity-50" />
       <span className="truncate whitespace-nowrap">{title}</span>
