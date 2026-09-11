@@ -7,7 +7,8 @@ import 'react-pdf/dist/Page/TextLayer.css';
 import { translateWord, simplifyText } from "@/lib/api";
 import { uploadPdfToGitHub, fetchPdfsFromGitHub } from "@/lib/github";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, FileText, X, Hand, MousePointer2, Cloud, Highlighter, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, FileText, X, Hand, MousePointer2, Cloud, Highlighter, Plus, Minus, Maximize2, Move } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
 
 // Setup PDF worker
 if (typeof window !== "undefined") {
@@ -46,8 +47,15 @@ export function SmartReader({
   const docRef = useRef<HTMLDivElement>(null);
 
   type HighlightRect = { top: number; left: number; width: number; height: number };
-  type Highlight = { id: string; rects: HighlightRect[]; scale: number; color: string };
+  type Highlight = { 
+    id: string; 
+    rects: HighlightRect[]; 
+    scale: number; 
+    color: string;
+    apiResult?: { type: "translation" | "simplification", text: string, originalText: string };
+  };
   const [highlights, setHighlights] = useState<Highlight[]>([]);
+  const [isWidgetMinimized, setIsWidgetMinimized] = useState(false);
 
   // PDF State from props
   const pdfFile = currentDoc?.url || null;
@@ -246,17 +254,49 @@ export function SmartReader({
   const handleAction = async (action: "translate" | "simplify") => {
     setIsLoading(true);
     
+    // Asenkron işlemden önce seçimin koordinatlarını kaydet
+    const selection = window.getSelection();
+    const context = selection?.anchorNode?.textContent || undefined;
+    let rects: HighlightRect[] = [];
+    
+    if (selection && !selection.isCollapsed && docRef.current) {
+      const range = selection.getRangeAt(0);
+      const clientRects = Array.from(range.getClientRects());
+      const docRect = docRef.current.getBoundingClientRect();
+      rects = clientRects.map(r => ({
+        top: r.top - docRect.top,
+        left: r.left - docRect.left,
+        width: r.width,
+        height: r.height,
+      }));
+    }
+    
     try {
-      const selection = window.getSelection();
-      const context = selection?.anchorNode?.textContent || undefined;
-      
+      let resText = "";
       if (action === "translate") {
         const res = await translateWord(popup.text, context);
-        setResultModal({ show: true, title: "Çeviri Sonucu", text: res.meaning, originalText: popup.text });
+        resText = res.meaning;
       } else {
         const res = await simplifyText(popup.text);
-        setResultModal({ show: true, title: "Basitleştirilmiş Metin", text: res, originalText: popup.text });
+        resText = res;
       }
+      
+      const title = action === "translate" ? "Çeviri Sonucu" : "Basitleştirilmiş Metin";
+      setResultModal({ show: true, title, text: resText, originalText: popup.text });
+      setIsWidgetMinimized(false);
+
+      if (rects.length > 0) {
+        const newHighlight: Highlight = {
+          id: Math.random().toString(36).substring(7),
+          rects,
+          scale: scale,
+          color: action === "translate" ? "rgba(254, 240, 138, 0.4)" : "rgba(191, 219, 254, 0.4)", // Sarı ve Mavi
+          apiResult: { type: action === "translate" ? "translation" : "simplification", text: resText, originalText: popup.text }
+        };
+        setHighlights(prev => [...prev, newHighlight]);
+        selection?.removeAllRanges();
+      }
+
       setPopup(p => ({ ...p, show: false }));
       toast.success(action === "translate" ? "Çeviri tamamlandı." : "Metin basitleştirildi.");
     } catch (error: any) {
@@ -610,10 +650,22 @@ export function SmartReader({
                 <div className="absolute top-0 left-0 w-full h-full pointer-events-none z-10" style={{ mixBlendMode: 'multiply' }}>
                   {highlights.map(h => {
                     const ratio = scale / h.scale;
+                    const hasResult = !!h.apiResult;
                     return h.rects.map((r, i) => (
                       <div 
                         key={`${h.id}-${i}`}
-                        className="absolute rounded-sm opacity-60"
+                        className={`absolute rounded-sm opacity-60 ${hasResult ? 'pointer-events-auto cursor-pointer hover:opacity-80 transition-opacity' : ''}`}
+                        onClick={() => {
+                          if (h.apiResult) {
+                            setResultModal({ 
+                              show: true, 
+                              title: h.apiResult.type === 'translation' ? 'Çeviri Sonucu' : 'Basitleştirilmiş Metin', 
+                              text: h.apiResult.text, 
+                              originalText: h.apiResult.originalText 
+                            });
+                            setIsWidgetMinimized(false);
+                          }
+                        }}
                         style={{
                           top: r.top * ratio,
                           left: r.left * ratio,
@@ -680,50 +732,81 @@ export function SmartReader({
           </div>
         </div>
       )}
-      
-      {/* Result Modal Overlay */}
-      {resultModal?.show && (
-        <div className="fixed inset-0 z-[200] bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-background border border-border rounded-2xl shadow-2xl w-full max-w-lg flex flex-col max-h-[85vh] animate-in fade-in zoom-in duration-200">
-            <div className="flex items-center justify-between p-4 border-b border-border shrink-0">
-              <h3 className="font-bold text-lg flex items-center gap-2">
-                {resultModal.title === "Çeviri Sonucu" ? "🌐" : "✨"} {resultModal.title}
-              </h3>
-              <button 
-                onClick={() => setResultModal(null)}
-                className="p-2 rounded-full hover:bg-muted text-muted-foreground transition-colors"
-              >
-                <X size={20} />
-              </button>
+      {/* Draggable Result Widget */}
+      <AnimatePresence>
+        {resultModal?.show && (
+          <motion.div 
+            initial={{ opacity: 0, scale: 0.9, y: 20 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.9, y: 20 }}
+            drag
+            dragConstraints={containerRef}
+            dragMomentum={false}
+            className={`absolute z-[200] bg-background/95 backdrop-blur-xl border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden ${
+              isWidgetMinimized ? 'w-64 h-[52px]' : 'w-[90vw] md:w-[400px] max-h-[60vh]'
+            }`}
+            style={{ 
+              top: typeof window !== 'undefined' && window.innerWidth >= 768 ? '20px' : 'auto',
+              bottom: typeof window !== 'undefined' && window.innerWidth < 768 ? '20px' : 'auto',
+              right: '20px',
+            }}
+          >
+            {/* Header (Drag Handle) */}
+            <div className="flex items-center justify-between p-3 border-b border-border/50 shrink-0 cursor-move bg-muted/30 group">
+              <div className="flex items-center gap-2 overflow-hidden">
+                <Move size={14} className="text-muted-foreground/50 group-hover:text-muted-foreground transition-colors shrink-0" />
+                <h3 className="font-bold text-sm flex items-center gap-2 select-none truncate">
+                  {resultModal.title === "Çeviri Sonucu" ? "🌐" : "✨"} {resultModal.title}
+                </h3>
+              </div>
+              <div className="flex items-center gap-1 shrink-0 ml-2" onPointerDown={(e) => e.stopPropagation()}>
+                <button 
+                  onClick={() => setIsWidgetMinimized(!isWidgetMinimized)}
+                  className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground transition-colors cursor-pointer"
+                  title={isWidgetMinimized ? "Genişlet" : "Küçült"}
+                >
+                  {isWidgetMinimized ? <Maximize2 size={14} /> : <Minus size={14} />}
+                </button>
+                <button 
+                  onClick={() => setResultModal(null)}
+                  className="p-1.5 rounded-lg hover:bg-red-500/10 text-muted-foreground hover:text-red-500 transition-colors cursor-pointer"
+                  title="Kapat"
+                >
+                  <X size={14} />
+                </button>
+              </div>
             </div>
             
-            <div className="p-6 overflow-y-auto custom-scrollbar flex-1">
-              <div className="bg-muted/50 p-4 rounded-xl border border-border/50 mb-6">
-                <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">Orijinal Metin</p>
-                <p className="text-sm text-foreground/80 italic">{resultModal.originalText}</p>
-              </div>
-              
-              <div className="prose prose-sm dark:prose-invert max-w-none">
-                <p className="text-base md:text-lg leading-relaxed font-medium text-foreground">
-                  {resultModal.text}
-                </p>
-              </div>
-            </div>
+            {/* Body */}
+            {!isWidgetMinimized && (
+              <div className="p-4 overflow-y-auto custom-scrollbar flex-1 flex flex-col gap-4 cursor-auto" onPointerDown={(e) => e.stopPropagation()}>
+                <div className="bg-muted/30 p-3 rounded-lg border border-border/50">
+                  <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Orijinal</p>
+                  <p className="text-xs text-foreground/70 italic line-clamp-3">{resultModal.originalText}</p>
+                </div>
+                
+                <div className="prose prose-sm dark:prose-invert">
+                  <p className="text-sm md:text-base leading-relaxed font-medium text-foreground">
+                    {resultModal.text}
+                  </p>
+                </div>
 
-            <div className="p-4 border-t border-border shrink-0 flex gap-3">
-              <button
-                onClick={() => {
-                  handleAddToNote(resultModal.text);
-                  setResultModal(null);
-                }}
-                className="flex-1 bg-primary text-primary-foreground py-3 rounded-xl font-bold hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
-              >
-                <FileText size={18} /> Nota Ekle
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+                <div className="mt-auto pt-2">
+                  <button
+                    onClick={() => {
+                      handleAddToNote(resultModal.text);
+                      setResultModal(null);
+                    }}
+                    className="w-full bg-primary/10 hover:bg-primary/20 text-primary py-2.5 rounded-lg font-bold transition-colors flex items-center justify-center gap-2 text-sm"
+                  >
+                    <FileText size={16} /> Nota Ekle
+                  </button>
+                </div>
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

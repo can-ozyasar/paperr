@@ -187,9 +187,9 @@ export const simplifyText = async (text: string): Promise<string> => {
 
   if (aiToken) {
     try {
-      const prompt = `Sen uzman bir akademisyen ve eğitmensin. Aşağıdaki karmaşık/akademik İngilizce metni sanki lise düzeyinde bir öğrenciye anlatıyormuşsun gibi olabildiğince yalın ve anlaşılır bir şekilde TÜRKÇE'ye çevirerek özetle/basitleştir. Sadece sonucu ver.
+      const prompt = `You are an expert academic and teacher. Rewrite the following complex academic English text into much simpler, easy-to-understand English (B1/B2 level) as if you are explaining it to a high school student. Only return the simplified result without any extra explanation or formatting.
 
-Metin:
+Text:
 "${cleanText}"`;
       
       const result = await callGemini(prompt, aiToken);
