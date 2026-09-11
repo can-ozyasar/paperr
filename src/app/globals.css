@@ -232,3 +232,10 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--muted-foreground);
 }
+
+/* Force clickable text layer spans for iOS Safari */
+.react-pdf__Page__textContent span {
+  cursor: pointer !important;
+  pointer-events: auto !important;
+}
+

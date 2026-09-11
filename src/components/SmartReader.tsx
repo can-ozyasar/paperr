@@ -266,14 +266,22 @@ export function SmartReader({
     }
   };
 
-  const handleContainerClick = (e: React.MouseEvent) => {
+  const handleContainerClick = (e: React.MouseEvent | React.TouchEvent) => {
     if (isPanMode || isDragging) return;
     
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed) return;
 
-    const target = e.target as HTMLElement;
-    if (target.tagName === 'SPAN' && target.closest('.react-pdf__Page__textContent')) {
+    let target: HTMLElement;
+    if ('touches' in e) {
+       // Ignore multi-touch
+       if (e.changedTouches.length > 1) return;
+       target = document.elementFromPoint(e.changedTouches[0].clientX, e.changedTouches[0].clientY) as HTMLElement;
+    } else {
+       target = e.target as HTMLElement;
+    }
+
+    if (target && target.tagName === 'SPAN' && target.closest('.react-pdf__Page__textContent')) {
       const text = target.textContent?.trim();
       if (text && text.length > 2) {
         const rect = target.getBoundingClientRect();
@@ -572,6 +580,7 @@ export function SmartReader({
             onMouseUp={handleMouseUp}
             onMouseLeave={handleMouseUp}
             onClick={handleContainerClick}
+            onTouchEnd={handleContainerClick}
             className={`flex-1 overflow-auto bg-muted p-4 pdf-container custom-scrollbar relative ${isPanMode || isDragging ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-auto'}`}
           >
             <div className="flex justify-center min-w-max min-h-full items-center">
