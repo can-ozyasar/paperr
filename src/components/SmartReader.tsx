@@ -39,8 +39,8 @@ export function SmartReader({
   onSelectDoc?: (id: string | null) => void;
 }) {
   const [popup, setPopup] = useState<PopupState>({ show: false, x: 0, y: 0, text: "" });
-  const [result, setResult] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [resultModal, setResultModal] = useState<{show: boolean, title: string, text: string, originalText: string} | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const docRef = useRef<HTMLDivElement>(null);
@@ -117,7 +117,7 @@ export function SmartReader({
         });
       }
       setPageNumber(1);
-      setResult(null);
+      
       
       const MAX_MB = 20;
       if (file.size > MAX_MB * 1024 * 1024) {
@@ -172,7 +172,7 @@ export function SmartReader({
         });
       }
       setPageNumber(1);
-      setResult(null);
+      
 
       const MAX_MB = 20;
       if (file.size > MAX_MB * 1024 * 1024) {
@@ -214,7 +214,7 @@ export function SmartReader({
     
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed) {
-      if (!isLoading && result === null) {
+      if (!isLoading && !resultModal) {
         setPopup((prev) => ({ ...prev, show: false }));
       }
       return;
@@ -233,7 +233,7 @@ export function SmartReader({
           y: rect.top - containerRect.top - 10,
           text,
         });
-        setResult(null);
+        
       }
     }
   };
@@ -245,24 +245,48 @@ export function SmartReader({
 
   const handleAction = async (action: "translate" | "simplify") => {
     setIsLoading(true);
-    setResult(null);
+    
     try {
       const selection = window.getSelection();
       const context = selection?.anchorNode?.textContent || undefined;
       
       if (action === "translate") {
         const res = await translateWord(popup.text, context);
-        setResult(res.meaning);
+        setResultModal({ show: true, title: "Çeviri Sonucu", text: res.meaning, originalText: popup.text });
       } else {
         const res = await simplifyText(popup.text);
-        setResult(res);
+        setResultModal({ show: true, title: "Basitleştirilmiş Metin", text: res, originalText: popup.text });
       }
+      setPopup(p => ({ ...p, show: false }));
       toast.success(action === "translate" ? "Çeviri tamamlandı." : "Metin basitleştirildi.");
-    } catch (error) {
-      toast.error("İşlem başarısız oldu.");
-      setResult("Bir hata oluştu. Lütfen tekrar deneyin.");
+    } catch (error: any) {
+      toast.error(error.message || "İşlem başarısız.");
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleContainerClick = (e: React.MouseEvent) => {
+    if (isPanMode || isDragging) return;
+    
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed) return;
+
+    const target = e.target as HTMLElement;
+    if (target.tagName === 'SPAN' && target.closest('.react-pdf__Page__textContent')) {
+      const text = target.textContent?.trim();
+      if (text && text.length > 2) {
+        const rect = target.getBoundingClientRect();
+        const containerRect = containerRef.current?.getBoundingClientRect();
+        if (containerRect) {
+          setPopup({
+            show: true,
+            x: rect.left - containerRect.left + rect.width / 2,
+            y: rect.top - containerRect.top - 10,
+            text,
+          });
+        }
+      }
     }
   };
 
@@ -271,7 +295,7 @@ export function SmartReader({
     window.dispatchEvent(event);
     toast.success("Nota eklendi!");
     setPopup((p) => ({ ...p, show: false }));
-    setResult(null);
+    
   };
 
   const handleHighlight = () => {
@@ -382,8 +406,39 @@ export function SmartReader({
     <div className="w-full h-full relative" ref={containerRef}>
       
       {!pdfFile ? (
-        <div className="w-full h-full flex flex-col items-center justify-center p-4 md:p-8 text-center bg-background overflow-y-auto custom-scrollbar">
-          <div className="w-12 h-12 md:w-16 md:h-16 bg-muted rounded-xl md:rounded-2xl flex items-center justify-center text-foreground mb-3 shrink-0">
+        <div className="w-full h-full flex flex-col p-4 md:p-8 bg-background overflow-y-auto custom-scrollbar">
+          
+          {githubPdfs.length > 0 && (
+            <div className="w-full max-w-2xl mx-auto mb-10">
+              <h4 className="text-lg md:text-xl font-bold text-foreground mb-4 flex items-center gap-2">
+                <span className="text-primary">📚</span> Bunlarla Devam Edebilirsin
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                {githubPdfs.map(pdf => (
+                  <button
+                    key={pdf.name}
+                    onClick={() => {
+                      if (onLoadNewDoc) {
+                        onLoadNewDoc({
+                          id: Math.random().toString(36).substring(7),
+                          name: decodeURIComponent(pdf.name),
+                          url: pdf.download_url
+                        });
+                      }
+                      setPageNumber(1);
+                    }}
+                    className="text-left bg-muted hover:bg-border text-foreground p-4 rounded-2xl transition-all hover:scale-[1.02] active:scale-[0.98] border border-transparent hover:border-primary/20 flex flex-col gap-2 shadow-sm"
+                  >
+                    <FileText size={24} className="text-primary/80" />
+                    <span className="text-sm font-bold line-clamp-2 leading-tight">{decodeURIComponent(pdf.name)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="w-full max-w-md mx-auto flex flex-col items-center justify-center bg-muted/30 p-6 md:p-8 rounded-3xl border border-border/50">
+            <div className="w-12 h-12 md:w-16 md:h-16 bg-background shadow-sm rounded-xl md:rounded-2xl flex items-center justify-center text-foreground mb-3 shrink-0">
             <FileText className="w-6 h-6 md:w-8 md:h-8" />
           </div>
           <h3 className="text-lg md:text-xl font-bold text-foreground mb-4">Yeni Makale Oku</h3>
@@ -428,34 +483,7 @@ export function SmartReader({
             </p>
           </div>
 
-          {githubPdfs.length > 0 && (
-            <div className="w-full max-w-md border-t border-border pt-4 md:pt-6 mt-2 pb-6 md:pb-0">
-              <h4 className="text-xs md:text-sm font-bold text-muted-foreground uppercase tracking-wider mb-3 md:mb-4 flex items-center justify-center gap-2">
-                <span className="text-primary">🐙</span> Buluttaki Makalelerim
-              </h4>
-              <div className="space-y-1.5 md:space-y-2">
-                {githubPdfs.map(pdf => (
-                  <button
-                    key={pdf.name}
-                    onClick={() => {
-                      if (onLoadNewDoc) {
-                        onLoadNewDoc({
-                          id: Math.random().toString(36).substring(7),
-                          name: decodeURIComponent(pdf.name),
-                          url: pdf.download_url
-                        });
-                      }
-                      setPageNumber(1);
-                    }}
-                    className="w-full text-left bg-muted hover:bg-border text-foreground px-4 py-3 rounded-xl transition-colors flex items-center gap-3"
-                  >
-                    <FileText size={16} className="text-muted-foreground" />
-                    <span className="text-sm font-medium line-clamp-1">{decodeURIComponent(pdf.name)}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          </div>
         </div>
       ) : (
         <div className="w-full h-full flex flex-col">
@@ -543,6 +571,7 @@ export function SmartReader({
             onMouseMove={handleMouseMove}
             onMouseUp={handleMouseUp}
             onMouseLeave={handleMouseUp}
+            onClick={handleContainerClick}
             className={`flex-1 overflow-auto bg-muted p-4 pdf-container custom-scrollbar relative ${isPanMode || isDragging ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-auto'}`}
           >
             <div className="flex justify-center min-w-max min-h-full items-center">
@@ -601,27 +630,6 @@ export function SmartReader({
               <div className="flex items-center justify-center px-4 py-2 w-full">
                 <div className="w-4 h-4 border-2 border-foreground border-t-transparent rounded-full animate-spin"></div>
               </div>
-            ) : result ? (
-              <div className="p-2 w-full md:max-w-[250px]">
-                <p className="text-sm text-foreground leading-relaxed font-medium">{result}</p>
-                <div className="flex gap-2 md:gap-1 mt-3">
-                  <button
-                    onClick={() => handleAddToNote(result)}
-                    className="flex-1 py-2 md:py-1 text-xs md:text-[11px] font-bold text-primary-foreground bg-primary hover:opacity-90 rounded-lg md:rounded transition-colors"
-                  >
-                    Nota Ekle
-                  </button>
-                  <button
-                    onClick={() => {
-                      setResult(null);
-                      setPopup((p) => ({ ...p, show: false }));
-                    }}
-                    className="flex-1 py-2 md:py-1 text-xs md:text-[11px] font-bold text-foreground bg-muted hover:bg-border rounded-lg md:rounded transition-colors"
-                  >
-                    Kapat
-                  </button>
-                </div>
-              </div>
             ) : (
               <>
                 <button
@@ -654,6 +662,50 @@ export function SmartReader({
             )}
             
             <div className="hidden md:block absolute -bottom-1.5 left-1/2 transform -translate-x-1/2 w-3 h-3 bg-background border-b border-r border-border rotate-45"></div>
+          </div>
+        </div>
+      )}
+      
+      {/* Result Modal Overlay */}
+      {resultModal?.show && (
+        <div className="fixed inset-0 z-[200] bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-background border border-border rounded-2xl shadow-2xl w-full max-w-lg flex flex-col max-h-[85vh] animate-in fade-in zoom-in duration-200">
+            <div className="flex items-center justify-between p-4 border-b border-border shrink-0">
+              <h3 className="font-bold text-lg flex items-center gap-2">
+                {resultModal.title === "Çeviri Sonucu" ? "🌐" : "✨"} {resultModal.title}
+              </h3>
+              <button 
+                onClick={() => setResultModal(null)}
+                className="p-2 rounded-full hover:bg-muted text-muted-foreground transition-colors"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            
+            <div className="p-6 overflow-y-auto custom-scrollbar flex-1">
+              <div className="bg-muted/50 p-4 rounded-xl border border-border/50 mb-6">
+                <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">Orijinal Metin</p>
+                <p className="text-sm text-foreground/80 italic">{resultModal.originalText}</p>
+              </div>
+              
+              <div className="prose prose-sm dark:prose-invert max-w-none">
+                <p className="text-base md:text-lg leading-relaxed font-medium text-foreground">
+                  {resultModal.text}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-4 border-t border-border shrink-0 flex gap-3">
+              <button
+                onClick={() => {
+                  handleAddToNote(resultModal.text);
+                  setResultModal(null);
+                }}
+                className="flex-1 bg-primary text-primary-foreground py-3 rounded-xl font-bold hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
+              >
+                <FileText size={18} /> Nota Ekle
+              </button>
+            </div>
           </div>
         </div>
       )}

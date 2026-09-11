@@ -70,7 +70,7 @@ const saveToVocabulary = (word: string, meaning: string, etymology?: string, con
  * Helper to call Gemini API
  */
 const callGemini = async (prompt: string, aiToken: string): Promise<string> => {
-  const model = "gemini-2.5-flash-lite"; // User requested model
+  const model = "gemini-3.5-flash-lite"; // Updated model
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${aiToken}`;
   
   const response = await fetch(url, {
