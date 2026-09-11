@@ -114,13 +114,14 @@ export const translateWord = async (word: string, context?: string): Promise<{ m
 
   if (aiToken) {
     try {
-      const prompt = `Sen uzman bir çevirmensin. Bana şu kelimenin/cümlenin Türkçe çevirisini ve etimolojisini (türünü) JSON formatında dön. Başka hiçbir açıklama yapma, sadece JSON dön.
+      const prompt = `Sen uzman bir çevirmen ve yerelleştirme (localization) uzmanısın. Bana şu kelimenin/cümlenin Türkçe çevirisini ve etimolojisini (türünü) JSON formatında dön. Başka hiçbir açıklama yapma, sadece JSON dön. Lütfen kelimesi kelimesine (kitabi) çeviri yapmaktan kaçın; bağlama en uygun, en doğal ve ana dili Türkçe olan birinin kullanacağı kaliteli tam karşılıkları ver.
+
 Kelime/Cümle: "${cleanWord}"
 İçinde geçtiği bağlam (context): "${context || 'Yok'}"
 
 Beklenen JSON Formatı:
 {
-  "meaning": "Türkçe anlamı (bağlama uygun olan)",
+  "meaning": "Türkçe anlamı (bağlama ve doğal kullanıma en uygun olan)",
   "etymology": "Kelimenin türü (isim, sıfat vs) veya kökeni kısa bilgi"
 }`;
       

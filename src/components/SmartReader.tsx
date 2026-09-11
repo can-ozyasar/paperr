@@ -251,15 +251,16 @@ export function SmartReader({
     return () => document.removeEventListener("selectionchange", handleTextSelection);
   }, [isPanMode, isDragging]);
 
-  const handleAction = async (action: "translate" | "simplify") => {
+  const handleAction = async (action: "translate" | "simplify", overrideText?: string) => {
     setIsLoading(true);
+    const targetText = overrideText || popup.text;
     
     // Asenkron işlemden önce seçimin koordinatlarını kaydet
     const selection = window.getSelection();
     const context = selection?.anchorNode?.textContent || undefined;
     let rects: HighlightRect[] = [];
     
-    if (selection && !selection.isCollapsed && docRef.current) {
+    if (!overrideText && selection && !selection.isCollapsed && docRef.current) {
       const range = selection.getRangeAt(0);
       const clientRects = Array.from(range.getClientRects());
       const docRect = docRef.current.getBoundingClientRect();
@@ -274,15 +275,15 @@ export function SmartReader({
     try {
       let resText = "";
       if (action === "translate") {
-        const res = await translateWord(popup.text, context);
+        const res = await translateWord(targetText, context);
         resText = res.meaning;
       } else {
-        const res = await simplifyText(popup.text);
+        const res = await simplifyText(targetText);
         resText = res;
       }
       
       const title = action === "translate" ? "Çeviri Sonucu" : "Basitleştirilmiş Metin";
-      setResultModal({ show: true, title, text: resText, originalText: popup.text });
+      setResultModal({ show: true, title, text: resText, originalText: targetText });
       setIsWidgetMinimized(false);
 
       if (rects.length > 0) {
@@ -291,7 +292,7 @@ export function SmartReader({
           rects,
           scale: scale,
           color: action === "translate" ? "rgba(254, 240, 138, 0.4)" : "rgba(191, 219, 254, 0.4)", // Sarı ve Mavi
-          apiResult: { type: action === "translate" ? "translation" : "simplification", text: resText, originalText: popup.text }
+          apiResult: { type: action === "translate" ? "translation" : "simplification", text: resText, originalText: targetText }
         };
         setHighlights(prev => [...prev, newHighlight]);
         selection?.removeAllRanges();
@@ -742,8 +743,8 @@ export function SmartReader({
             drag
             dragConstraints={containerRef}
             dragMomentum={false}
-            className={`absolute z-[200] bg-background/95 backdrop-blur-xl border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden ${
-              isWidgetMinimized ? 'w-64 h-[52px]' : 'w-[90vw] md:w-[400px] max-h-[60vh]'
+            className={`absolute z-[200] bg-background/95 backdrop-blur-xl border border-border rounded-2xl shadow-2xl flex flex-col ${
+              isWidgetMinimized ? 'w-64 h-[52px] overflow-hidden' : 'w-[90vw] md:w-[400px] min-h-[200px] max-h-[80vh] resize-y overflow-hidden'
             }`}
             style={{ 
               top: typeof window !== 'undefined' && window.innerWidth >= 768 ? '20px' : 'auto',
@@ -780,12 +781,18 @@ export function SmartReader({
             {/* Body */}
             {!isWidgetMinimized && (
               <div className="p-4 overflow-y-auto custom-scrollbar flex-1 flex flex-col gap-4 cursor-auto" onPointerDown={(e) => e.stopPropagation()}>
-                <div className="bg-muted/30 p-3 rounded-lg border border-border/50">
-                  <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Orijinal</p>
-                  <p className="text-xs text-foreground/70 italic line-clamp-3">{resultModal.originalText}</p>
+                <div className="bg-muted/30 p-3 rounded-lg border border-border/50 group/orig relative shrink-0">
+                  <div className="flex items-center justify-between mb-1">
+                    <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Orijinal</p>
+                    <div className="flex gap-1">
+                      <button onClick={() => handleAction("translate", resultModal.originalText)} className="text-[10px] bg-background border border-border px-1.5 py-0.5 rounded hover:bg-muted transition-colors flex items-center gap-1">🌐 Çevir</button>
+                      <button onClick={() => handleAction("simplify", resultModal.originalText)} className="text-[10px] bg-background border border-border px-1.5 py-0.5 rounded hover:bg-muted transition-colors flex items-center gap-1">✨ Basit</button>
+                    </div>
+                  </div>
+                  <p className="text-xs text-foreground/70 italic line-clamp-3 hover:line-clamp-none transition-all">{resultModal.originalText}</p>
                 </div>
                 
-                <div className="prose prose-sm dark:prose-invert">
+                <div className="prose prose-sm dark:prose-invert shrink-0">
                   <p className="text-sm md:text-base leading-relaxed font-medium text-foreground">
                     {resultModal.text}
                   </p>
