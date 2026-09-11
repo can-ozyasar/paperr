@@ -18,7 +18,7 @@ type Commit = {
   content: string;
 };
 
-export function MarkdownEditor({ docId = "general", docName }: { docId?: string, docName?: string }) {
+export function MarkdownEditor({ docId = "general", docName, onToggleLayout }: { docId?: string, docName?: string, onToggleLayout?: () => void }) {
   const [activeTab, setActiveTab] = useState<"edit" | "preview">("edit");
   const [content, setContent] = useState<string>("");
   const [history, setHistory] = useState<Commit[]>([]);
@@ -166,18 +166,33 @@ export function MarkdownEditor({ docId = "general", docName }: { docId?: string,
     if (!textarea) return;
 
     const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
     const beforeCursor = content.substring(0, start);
+    
+    let actualPrefix = prefix;
+    
+    // Smart ordered list increment for button click
+    if (prefix === "1. ") {
+      const lines = beforeCursor.split('\n');
+      const prevLine = lines[lines.length - 1].trim() === '' ? lines[lines.length - 2] : lines[lines.length - 1];
+      if (prevLine) {
+        const orderedMatch = prevLine.match(/^(\s*)(\d+)\.\s+(.*)$/);
+        if (orderedMatch) {
+          const nextNum = parseInt(orderedMatch[2], 10) + 1;
+          actualPrefix = `${nextNum}. `;
+        }
+      }
+    }
+
     const lastNewline = beforeCursor.lastIndexOf("\n");
     const lineStart = lastNewline === -1 ? 0 : lastNewline + 1;
     const beforeLine = content.substring(0, lineStart);
     const lineAndAfter = content.substring(lineStart);
     
-    setContent(beforeLine + prefix + lineAndAfter);
+    setContent(beforeLine + actualPrefix + lineAndAfter);
     
     setTimeout(() => {
       textarea.focus();
-      textarea.setSelectionRange(start + prefix.length, end + prefix.length);
+      textarea.setSelectionRange(start + actualPrefix.length, start + actualPrefix.length);
     }, 0);
   };
 
@@ -267,6 +282,15 @@ export function MarkdownEditor({ docId = "general", docName }: { docId?: string,
         </div>
 
         <div className="ml-auto flex gap-2">
+          {onToggleLayout && (
+            <button
+              onClick={onToggleLayout}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-all text-muted-foreground hover:bg-muted hover:text-foreground"
+              title="Sağ/Sol Yer Değiştir"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 9V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/><path d="M12 22h7a2 2 0 0 0 2-2v-3"/><path d="m15 9-3-3 3-3"/><path d="M12 6h9"/><path d="m15 21-3-3 3-3"/><path d="M12 18h9"/></svg>
+            </button>
+          )}
           <button
             onClick={() => setShowHistory(!showHistory)}
             className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
@@ -276,25 +300,29 @@ export function MarkdownEditor({ docId = "general", docName }: { docId?: string,
             <History size={14} />
             Geçmiş
           </button>
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={() => handleSave(false)}
-            disabled={isSaving}
-            className="flex items-center gap-2 px-4 py-1.5 rounded bg-primary text-primary-foreground hover:opacity-90 text-xs font-semibold transition-colors disabled:opacity-50"
-          >
+          
+          {/* Smart Sync Indicator */}
+          <div className="flex items-center justify-center px-2 mr-1">
             {isSaving ? (
-              <span className="flex items-center gap-2">
-                <span className="w-3 h-3 border-2 border-primary-foreground border-t-transparent rounded-full animate-spin" />
-                Commit...
-              </span>
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="flex items-center gap-1.5 text-primary text-[10px] font-medium"
+              >
+                <span className="relative flex h-3 w-3">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-3 w-3 bg-primary"></span>
+                </span>
+                Senkronize ediliyor...
+              </motion.div>
             ) : (
-              <>
-                <Save size={14} />
-                Kaydet
-              </>
+              <span className="text-[10px] text-muted-foreground opacity-50 flex items-center gap-1">
+                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+                Buluta Yedeklendi
+              </span>
             )}
-          </motion.button>
+          </div>
         </div>
       </div>
 

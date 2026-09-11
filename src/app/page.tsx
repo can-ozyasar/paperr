@@ -14,8 +14,9 @@ const SmartReader = dynamic(() => import("@/components/SmartReader").then(mod =>
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState<NavTab>("reader");
-  const [readerWidth, setReaderWidth] = useState(45);
+  const [readerWidth, setReaderWidth] = useState(40);
   const [hasPdf, setHasPdf] = useState(false);
+  const [isEditorRight, setIsEditorRight] = useState(true);
   
   // Workspace State
   const [activeDocs, setActiveDocs] = useState<WorkspaceDoc[]>([]);
@@ -41,7 +42,38 @@ export default function Home() {
       const el = document.getElementById("ai_token_input") as HTMLInputElement;
       if (el) el.value = aiToken;
     }
+
+    // Load session
+    const savedDocs = localStorage.getItem("paperr_active_docs");
+    const savedCurrent = localStorage.getItem("paperr_current_doc_id");
+    if (savedDocs) {
+      try {
+        const parsed = JSON.parse(savedDocs);
+        if (parsed.length > 0) {
+          setActiveDocs(parsed);
+          if (savedCurrent) {
+            setCurrentDocId(savedCurrent);
+          } else {
+            setCurrentDocId(parsed[0].id);
+          }
+        }
+      } catch (e) {}
+    }
   }, []);
+
+  // Save session state
+  useEffect(() => {
+    if (activeDocs.length > 0) {
+      localStorage.setItem("paperr_active_docs", JSON.stringify(activeDocs));
+    } else {
+      localStorage.removeItem("paperr_active_docs");
+    }
+    if (currentDocId) {
+      localStorage.setItem("paperr_current_doc_id", currentDocId);
+    } else {
+      localStorage.removeItem("paperr_current_doc_id");
+    }
+  }, [activeDocs, currentDocId]);
 
   const startResizing = (mouseDownEvent: React.MouseEvent) => {
     mouseDownEvent.preventDefault();
@@ -103,7 +135,7 @@ export default function Home() {
       <main className="flex-1 flex flex-col md:flex-row h-full overflow-hidden relative z-10 p-2 pb-20 md:p-4 md:pb-4">
         
         {/* READER TAB */}
-        <div style={{ display: activeTab === "reader" ? "flex" : "none" }} className="flex-1 flex-col md:flex-row h-full w-full animate-in fade-in zoom-in-95 duration-300">
+        <div style={{ display: activeTab === "reader" ? "flex" : "none" }} className={`flex-1 flex-col h-full w-full animate-in fade-in zoom-in-95 duration-300 ${isEditorRight ? 'md:flex-row' : 'md:flex-row-reverse'}`}>
           
           <section style={{ width: typeof window !== 'undefined' && window.innerWidth >= 768 ? (hasPdf ? `calc(${readerWidth}% - 12px)` : '100%') : '100%' }} className="h-[50vh] md:h-full glass-panel rounded-2xl flex flex-col overflow-hidden shadow-2xl border border-border relative shrink-0 transition-all duration-300">
             <div className="h-12 border-b border-border flex items-center px-4 bg-muted shrink-0">
@@ -172,7 +204,7 @@ export default function Home() {
           {/* Markdown Editor (Visible only when PDF is loaded) */}
           {hasPdf && (
             <section style={{ width: typeof window !== 'undefined' && window.innerWidth >= 768 ? `calc(${100 - readerWidth}% - 12px)` : '100%' }} className="h-[50vh] md:h-full glass-panel rounded-2xl flex flex-col overflow-hidden shadow-2xl border border-border relative shrink-0 animate-in fade-in slide-in-from-right-4 duration-300">
-              <MarkdownEditor docId={currentDocId || undefined} docName={currentDoc?.name} />
+              <MarkdownEditor docId={currentDocId || undefined} docName={currentDoc?.name} onToggleLayout={() => setIsEditorRight(!isEditorRight)} />
             </section>
           )}
         </div>
