@@ -255,14 +255,20 @@ export const analyzeImage = async (base64Image: string): Promise<string> => {
   }
 };
 
+import { localRadarSearch } from "./nlpUtils";
+
 /**
- * Radar API: Finds specific information in the paper text.
+ * Radar API: Finds specific information in the paper text using Local RAG.
  */
 export const findInPaper = async (query: string, pdfText: {pageNumber: number, text: string}[]): Promise<{pageNumber: number, quote: string}[]> => {
   const aiToken = typeof window !== "undefined" ? localStorage.getItem("paperr_ai_token") : null;
   if (!aiToken) throw new Error("Radar için Gemini API Anahtarı gereklidir.");
 
-  const contextStr = pdfText.map(p => `--- PAGE ${p.pageNumber} ---\n${p.text}`).join("\n\n");
+  // LOCAL RAG: Pre-filter the 30-page PDF to just the top 3 most relevant chunks
+  const topChunks = localRadarSearch(query, pdfText);
+  if (topChunks.length === 0) return [];
+  
+  const contextStr = topChunks.map(c => `--- PAGE ${c.pageNumber} ---\n${c.text}`).join("\n\n");
   
   const prompt = `You are a helpful academic librarian. Your job is to find the exact pages and original English quotes from the following paper that answer the user's query.
 Do NOT summarize the answer. Instead, extract the most relevant sentences or paragraphs directly from the paper.

@@ -4,9 +4,10 @@ import React, { useState, useEffect, useRef } from "react";
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
-import { translateWord, simplifyText, findInPaper, generateXRayMap } from "@/lib/api";
+import { translateWord, simplifyText, findInPaper } from "@/lib/api";
 import { uploadPdfToGitHub, fetchPdfsFromGitHub } from "@/lib/github";
 import { extractPdfText } from "@/lib/pdfUtils";
+import { localXRay } from "@/lib/nlpUtils";
 import { toast } from "sonner";
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, FileText, X, Hand, MousePointer2, Cloud, Highlighter, Plus, Minus, Maximize2, Move, Crop, Sparkles, Radar, Search, Target, Zap } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -503,12 +504,17 @@ export function SmartReader({
     setXRayResults(null);
     try {
       const textArray = await extractPdfText(pdfFile);
-      const results = await generateXRayMap(textArray);
-      setXRayResults(results);
+      // Yerel NLP (Local TextRank) kullanarak anında hesapla (Sıfır API)
+      const results = localXRay(textArray);
+      
+      // Simulating a small delay just so the user sees it's "scanning"
+      await new Promise(r => setTimeout(r, 600));
+
+      setXRayResults(results as any);
       
       if (results.length > 0) {
         setPageNumber(results[0].pageNumber);
-        setActiveRadarQuote(results[0].quote);
+        setActiveRadarQuote(results[0].text);
       } else {
         toast.info("X-Ray haritası çıkarılamadı.");
       }
@@ -1085,20 +1091,20 @@ export function SmartReader({
                         {xRayResults.length === 0 && (
                           <p className="text-sm text-center text-muted-foreground py-4">Bu makaleden anlamlı bir liste çıkarılamadı.</p>
                         )}
-                        {xRayResults.map((res, i) => (
+                        {xRayResults.map((res: any, i) => (
                           <button
                             key={i}
                             onClick={() => {
                               setPageNumber(res.pageNumber);
-                              setActiveRadarQuote(res.quote);
+                              setActiveRadarQuote(res.text);
                             }}
-                            className={`text-left p-3 rounded-xl border transition-all hover:scale-[1.02] flex flex-col gap-2 ${activeRadarQuote === res.quote ? 'border-yellow-500 bg-yellow-500/5 shadow-sm' : 'bg-card hover:border-yellow-500/50'}`}
+                            className={`text-left p-3 rounded-xl border transition-all hover:scale-[1.02] flex flex-col gap-2 ${activeRadarQuote === res.text ? 'border-yellow-500 bg-yellow-500/5 shadow-sm' : 'bg-card hover:border-yellow-500/50'}`}
                           >
                             <div className="flex justify-between items-center w-full">
                               <span className="text-xs font-bold text-foreground">{i + 1}. {res.title}</span>
                               <span className="text-[10px] font-bold bg-yellow-500 text-white px-1.5 py-0.5 rounded">Sayfa {res.pageNumber}</span>
                             </div>
-                            <p className="text-xs text-foreground/90 italic leading-relaxed line-clamp-4">"{res.quote}"</p>
+                            <p className="text-xs text-foreground/90 italic leading-relaxed line-clamp-4">"{res.text}"</p>
                           </button>
                         ))}
                       </div>
