@@ -485,40 +485,53 @@ export function SmartReader({
       }
       markInstanceRef.current = new Mark(textLayer as HTMLElement);
 
-      // 1. X-Ray Mode: Highlight ALL x-ray chunks on this page with amber/orange
-      if (xRayHighlightMode && xRayResults) {
-        const pageResults = xRayResults.filter(r => r.pageNumber === pageNumber);
-        if (pageResults.length > 0) {
-          // Get first 30 words of each chunk for marking (full text may be too long for mark.js)
-          pageResults.forEach(result => {
-            const words = result.text.split(/\s+/);
-            const markText = words.slice(0, Math.min(words.length, 25)).join(' ');
-            markInstanceRef.current.mark(markText, {
+      // 1. Active quote (from clicking a sidebar item): Green highlight + scroll
+      if (activeRadarQuote) {
+        const sentences = activeRadarQuote.match(/[^.!?]+[.!?]+/g) || [activeRadarQuote];
+        sentences.forEach((sentence, index) => {
+          const cleanSentence = sentence.trim();
+          if (cleanSentence.length > 15) {
+            markInstanceRef.current.mark(cleanSentence, {
               accuracy: "partially",
               separateWordSearch: false,
               acrossElements: true,
-              className: "xray-highlight",
+              ignorePunctuation: [":", ";", ",", ".", "-", "–", "—", "(", ")", "\"", "'"],
+              className: "radar-active-highlight",
+              done: () => {
+                // Only scroll for the first sentence
+                if (index === 0) {
+                  const highlighted = textLayer.querySelector('mark.radar-active-highlight');
+                  if (highlighted && scrollRef.current) {
+                    highlighted.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }
+                }
+              }
+            });
+          }
+        });
+      }
+
+      // 2. X-Ray Mode: Highlight ALL x-ray chunks on this page with amber/orange
+      if (xRayHighlightMode && xRayResults) {
+        const pageResults = xRayResults.filter(r => r.pageNumber === pageNumber && r.text !== activeRadarQuote);
+        if (pageResults.length > 0) {
+          pageResults.forEach(result => {
+            // Split long 80-word chunks into smaller sentences for robust mark.js matching
+            const sentences = result.text.match(/[^.!?]+[.!?]+/g) || [result.text];
+            sentences.forEach(sentence => {
+              const cleanSentence = sentence.trim();
+              if (cleanSentence.length > 15) {
+                markInstanceRef.current.mark(cleanSentence, {
+                  accuracy: "partially",
+                  separateWordSearch: false,
+                  acrossElements: true,
+                  ignorePunctuation: [":", ";", ",", ".", "-", "–", "—", "(", ")", "\"", "'"],
+                  className: "xray-highlight",
+                });
+              }
             });
           });
         }
-      }
-
-      // 2. Active quote (from clicking a sidebar item): Green highlight + scroll
-      if (activeRadarQuote) {
-        const words = activeRadarQuote.split(/\s+/);
-        const markText = words.slice(0, Math.min(words.length, 25)).join(' ');
-        markInstanceRef.current.mark(markText, {
-          accuracy: "partially",
-          separateWordSearch: false,
-          acrossElements: true,
-          className: "radar-active-highlight",
-          done: () => {
-            const highlighted = textLayer.querySelector('mark.radar-active-highlight');
-            if (highlighted && scrollRef.current) {
-              highlighted.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            }
-          }
-        });
       }
     }, 350);
   };
