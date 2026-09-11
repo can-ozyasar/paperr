@@ -628,7 +628,7 @@ export function SmartReader({
       {/* Smart Popup */}
       {popup.show && !isPanMode && !isDragging && (
         <div
-          className="fixed bottom-4 left-4 right-4 z-[100] md:absolute md:z-50 md:bottom-auto md:left-auto md:right-auto md:transform md:-translate-x-1/2 md:-translate-y-full md:pb-2 shadow-2xl"
+          className="fixed top-4 left-4 right-4 z-[9999] md:absolute md:z-50 md:top-auto md:left-auto md:right-auto md:transform md:-translate-x-1/2 md:-translate-y-full md:pb-2 shadow-2xl transition-all duration-200"
           style={{ 
             left: typeof window !== 'undefined' && window.innerWidth >= 768 ? popup.x : undefined, 
             top: typeof window !== 'undefined' && window.innerWidth >= 768 ? popup.y : undefined 
