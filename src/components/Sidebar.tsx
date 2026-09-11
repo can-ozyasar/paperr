@@ -39,9 +39,7 @@ export function Sidebar({
         onMouseLeave={() => setIsHovered(false)}
       >
         <div className="h-16 flex items-center px-4 border-b border-border shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-foreground flex items-center justify-center shrink-0">
-            <BookOpen className="text-background" size={18} />
-          </div>
+          <img src="/icon.png" alt="Paperr Logo" className="w-8 h-8 rounded-lg object-cover bg-background shrink-0" />
           <span className={`ml-3 font-bold text-foreground text-lg transition-opacity duration-300 ${isHovered ? 'opacity-100' : 'opacity-0'}`}>
             Paperr
           </span>

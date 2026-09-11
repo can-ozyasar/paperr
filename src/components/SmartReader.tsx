@@ -416,7 +416,7 @@ export function SmartReader({
       {!pdfFile ? (
         <div className="w-full h-full flex flex-col p-4 md:p-8 bg-background overflow-y-auto custom-scrollbar">
           
-          {githubPdfs.length > 0 && (
+          {githubPdfs.length > 0 ? (
             <div className="w-full max-w-2xl mx-auto mb-10">
               <h4 className="text-lg md:text-xl font-bold text-foreground mb-4 flex items-center gap-2">
                 <span className="text-primary">📚</span> Bunlarla Devam Edebilirsin
@@ -442,6 +442,12 @@ export function SmartReader({
                   </button>
                 ))}
               </div>
+            </div>
+          ) : (
+            <div className="w-full max-w-2xl mx-auto mb-10 text-center bg-muted/30 p-6 rounded-2xl border border-border/50">
+              <span className="text-3xl mb-2 block">🐙</span>
+              <h4 className="text-md font-bold text-foreground mb-1">Eski Makaleleriniz Burada Görünür</h4>
+              <p className="text-sm text-muted-foreground">GitHub bağlantınızı sol menüdeki <b>Bulut</b> (GitHub Senk.) sekmesinden yaparak eski makalelerinize kaldığınız yerden devam edebilirsiniz.</p>
             </div>
           )}
 
