@@ -4,11 +4,11 @@ import React, { useState, useEffect, useRef } from "react";
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
-import { translateWord, simplifyText, findInPaper } from "@/lib/api";
+import { translateWord, simplifyText, findInPaper, generateXRayMap } from "@/lib/api";
 import { uploadPdfToGitHub, fetchPdfsFromGitHub } from "@/lib/github";
 import { extractPdfText } from "@/lib/pdfUtils";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, FileText, X, Hand, MousePointer2, Cloud, Highlighter, Plus, Minus, Maximize2, Move, Crop, Sparkles, Radar, Search, Target } from "lucide-react";
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, FileText, X, Hand, MousePointer2, Cloud, Highlighter, Plus, Minus, Maximize2, Move, Crop, Sparkles, Radar, Search, Target, Zap } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import Mark from 'mark.js';
 
@@ -100,6 +100,12 @@ export function SmartReader({
   const [isRadarScanning, setIsRadarScanning] = useState(false);
   const [radarResults, setRadarResults] = useState<{pageNumber: number, quote: string}[] | null>(null);
   const [activeRadarQuote, setActiveRadarQuote] = useState<string | null>(null);
+  
+  // X-Ray State
+  const [isXRayOpen, setIsXRayOpen] = useState(false);
+  const [isXRayScanning, setIsXRayScanning] = useState(false);
+  const [xRayResults, setXRayResults] = useState<{title: string, pageNumber: number, quote: string}[] | null>(null);
+
   const markInstanceRef = useRef<any>(null);
   
   const scaleRef = useRef(scale);
@@ -491,6 +497,28 @@ export function SmartReader({
     }
   };
 
+  const handleXRayScan = async () => {
+    if (!pdfFile) return;
+    setIsXRayScanning(true);
+    setXRayResults(null);
+    try {
+      const textArray = await extractPdfText(pdfFile);
+      const results = await generateXRayMap(textArray);
+      setXRayResults(results);
+      
+      if (results.length > 0) {
+        setPageNumber(results[0].pageNumber);
+        setActiveRadarQuote(results[0].quote);
+      } else {
+        toast.info("X-Ray haritası çıkarılamadı.");
+      }
+    } catch (error: any) {
+      toast.error(error.message || "X-Ray taraması başarısız oldu.");
+    } finally {
+      setIsXRayScanning(false);
+    }
+  };
+
   const handleAddToNote = (textToAdd: string) => {
     const event = new CustomEvent('add-to-note', { detail: `> ${textToAdd}\n\n` });
     window.dispatchEvent(event);
@@ -826,11 +854,24 @@ export function SmartReader({
               </button>
               <div className="w-px h-4 bg-border mx-1"></div>
               <button 
-                onClick={() => setIsRadarOpen(!isRadarOpen)}
+                onClick={() => {
+                  setIsRadarOpen(!isRadarOpen);
+                  if (!isRadarOpen) setIsXRayOpen(false); // Close other
+                }}
                 className={`p-1.5 rounded-md transition-colors ${isRadarOpen ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-primary'}`}
                 title="Makale Radarı (Hedefli Okuma)"
               >
                 <Radar size={14} />
+              </button>
+              <button 
+                onClick={() => {
+                  setIsXRayOpen(!isXRayOpen);
+                  if (!isXRayOpen) setIsRadarOpen(false); // Close other
+                }}
+                className={`p-1.5 rounded-md transition-colors ${isXRayOpen ? 'bg-yellow-500 text-white shadow-sm' : 'text-muted-foreground hover:text-yellow-500'}`}
+                title="X-Ray (Hızlı Okuma Rehberi)"
+              >
+                <Zap size={14} />
               </button>
             </div>
 
@@ -1001,6 +1042,74 @@ export function SmartReader({
                     )}
                   </div>
 
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* X-Ray UI Panel */}
+          <AnimatePresence>
+            {isXRayOpen && (
+              <motion.div 
+                initial={{ width: 0, opacity: 0 }}
+                animate={{ width: 320, opacity: 1 }}
+                exit={{ width: 0, opacity: 0 }}
+                className="bg-card border-l border-border flex flex-col h-full overflow-hidden shrink-0 shadow-2xl z-20"
+              >
+                <div className="p-4 border-b border-border bg-muted/30 flex items-center justify-between shrink-0">
+                  <h3 className="font-bold flex items-center gap-2"><Zap className="text-yellow-500" size={18} /> Hızlı Okuma (X-Ray)</h3>
+                  <button onClick={() => setIsXRayOpen(false)} className="p-1 hover:bg-muted rounded-md"><X size={16} /></button>
+                </div>
+                <div className="p-4 flex-1 overflow-y-auto custom-scrollbar flex flex-col gap-4">
+                  <div className="flex flex-col gap-2">
+                    <p className="text-xs text-muted-foreground font-medium">Zamanınız kısıtlı mı? Tüm PDF'i okumak yerine sadece en kritik %20'lik kısımları işaretleyerek makalenin %80'ine hakim olun.</p>
+                    <button 
+                      onClick={handleXRayScan}
+                      disabled={isXRayScanning}
+                      className="w-full mt-2 bg-yellow-500 hover:bg-yellow-600 text-white font-bold py-2.5 rounded-lg flex items-center justify-center gap-2 disabled:opacity-50 transition-colors shadow-sm"
+                    >
+                      {isXRayScanning ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div> : <><Zap size={16} /> Röntgeni Çek</>}
+                    </button>
+                  </div>
+
+                  <div className="flex-1 flex flex-col mt-2">
+                    {isXRayScanning ? (
+                      <div className="flex-1 flex flex-col items-center justify-center text-center opacity-70 animate-pulse">
+                        <Zap size={32} className="text-yellow-500 mb-3" />
+                        <p className="text-sm font-medium">Yapay Zeka Okuma Listesi Çıkarıyor...</p>
+                        <p className="text-xs text-muted-foreground mt-1">Bu işlem 5-10 saniye sürebilir.</p>
+                      </div>
+                    ) : xRayResults ? (
+                      <div className="flex flex-col gap-3 pb-8">
+                        <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1 flex items-center gap-1">Okuma Çalma Listesi ({xRayResults.length} Adım)</h4>
+                        {xRayResults.length === 0 && (
+                          <p className="text-sm text-center text-muted-foreground py-4">Bu makaleden anlamlı bir liste çıkarılamadı.</p>
+                        )}
+                        {xRayResults.map((res, i) => (
+                          <button
+                            key={i}
+                            onClick={() => {
+                              setPageNumber(res.pageNumber);
+                              setActiveRadarQuote(res.quote);
+                            }}
+                            className={`text-left p-3 rounded-xl border transition-all hover:scale-[1.02] flex flex-col gap-2 ${activeRadarQuote === res.quote ? 'border-yellow-500 bg-yellow-500/5 shadow-sm' : 'bg-card hover:border-yellow-500/50'}`}
+                          >
+                            <div className="flex justify-between items-center w-full">
+                              <span className="text-xs font-bold text-foreground">{i + 1}. {res.title}</span>
+                              <span className="text-[10px] font-bold bg-yellow-500 text-white px-1.5 py-0.5 rounded">Sayfa {res.pageNumber}</span>
+                            </div>
+                            <p className="text-xs text-foreground/90 italic leading-relaxed line-clamp-4">"{res.quote}"</p>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="flex-1 flex flex-col items-center justify-center text-center opacity-50 p-4">
+                        <Target size={32} className="mb-3" />
+                        <p className="text-sm font-medium">Spotify çalma listesi gibi düşünün.</p>
+                        <p className="text-xs mt-2">Yukarıdaki butona tıklayarak makalenin en can alıcı noktalarını sırasıyla okuyabilirsiniz.</p>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </motion.div>
             )}

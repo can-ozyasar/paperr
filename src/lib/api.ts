@@ -296,3 +296,43 @@ ${contextStr}
     throw new Error(e.message || "Radar taraması başarısız oldu.");
   }
 };
+
+/**
+ * X-Ray API: Generates a 5-7 point reading list for 80% understanding.
+ */
+export const generateXRayMap = async (pdfText: {pageNumber: number, text: string}[]): Promise<{title: string, pageNumber: number, quote: string}[]> => {
+  const aiToken = typeof window !== "undefined" ? localStorage.getItem("paperr_ai_token") : null;
+  if (!aiToken) throw new Error("X-Ray için Gemini API Anahtarı gereklidir.");
+
+  const contextStr = pdfText.map(p => `--- PAGE ${p.pageNumber} ---\n${p.text}`).join("\n\n");
+  
+  const prompt = `You are an expert academic researcher. Your task is to identify the absolute most critical 5 to 7 paragraphs in this paper that are required to achieve 80% understanding of its core contribution, methodology, and results (the Pareto principle 80/20 rule).
+Do NOT summarize the text. Extract the exact original English paragraphs or sentences from the paper.
+
+Return the result STRICTLY as a JSON array of objects, ordered logically for reading (e.g., Problem, Contribution, Method, Results).
+Each object must have:
+- "title" (string, a short Turkish label describing what this part is, e.g., "Ana Katkı", "Veri Seti", "Kritik Formül")
+- "pageNumber" (integer)
+- "quote" (string, the exact original English text from that page)
+
+Max 7 results.
+
+Paper Content:
+${contextStr}
+`;
+
+  try {
+    const rawRes = await callGemini(prompt, aiToken);
+    const jsonMatch = rawRes.match(/```json\n([\s\S]*?)\n```/);
+    const jsonStr = jsonMatch ? jsonMatch[1] : rawRes;
+    
+    const parsed = JSON.parse(jsonStr.trim());
+    if (Array.isArray(parsed)) {
+      return parsed;
+    }
+    return [];
+  } catch (e: any) {
+    console.error("Gemini X-Ray Error:", e);
+    throw new Error(e.message || "X-Ray taraması başarısız oldu.");
+  }
+};
