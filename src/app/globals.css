@@ -239,3 +239,31 @@ body {
   pointer-events: auto !important;
 }
 
+/* ─── X-Ray Highlight: Amber/Orange persistent markers on PDF ─── */
+mark.xray-highlight {
+  background-color: rgba(251, 146, 60, 0.35) !important; /* orange-400 */
+  color: inherit !important;
+  border-bottom: 2px solid rgba(251, 146, 60, 0.8);
+  border-radius: 2px;
+  padding: 0 1px;
+  transition: background-color 0.3s ease;
+}
+mark.xray-highlight:hover {
+  background-color: rgba(251, 146, 60, 0.55) !important;
+}
+
+/* ─── Radar / Active Quote Highlight: Green glow + pulse ─── */
+mark.radar-active-highlight {
+  background-color: rgba(74, 222, 128, 0.45) !important; /* green-400 */
+  color: inherit !important;
+  border-radius: 3px;
+  padding: 0 2px;
+  box-shadow: 0 0 12px rgba(74, 222, 128, 0.7);
+  animation: radarPulse 2s ease-in-out infinite;
+}
+
+@keyframes radarPulse {
+  0%, 100% { box-shadow: 0 0 8px rgba(74, 222, 128, 0.5); }
+  50% { box-shadow: 0 0 20px rgba(74, 222, 128, 0.9); }
+}
+

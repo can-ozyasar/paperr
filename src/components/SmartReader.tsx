@@ -133,7 +133,8 @@ export function SmartReader({
   // X-Ray State
   const [isXRayOpen, setIsXRayOpen] = useState(false);
   const [isXRayScanning, setIsXRayScanning] = useState(false);
-  const [xRayResults, setXRayResults] = useState<{title: string, pageNumber: number, quote: string}[] | null>(null);
+  const [xRayResults, setXRayResults] = useState<{title: string, pageNumber: number, text: string, score?: number}[] | null>(null);
+  const [xRayHighlightMode, setXRayHighlightMode] = useState(false);
 
   const markInstanceRef = useRef<any>(null);
   
@@ -474,35 +475,60 @@ export function SmartReader({
   };
 
   const handlePageRenderSuccess = () => {
-    if (activeRadarQuote && docRef.current) {
+    setTimeout(() => {
+      const textLayer = docRef.current?.querySelector('.react-pdf__Page__textContent');
+      if (!textLayer) return;
+
+      // Always clear previous marks
       if (markInstanceRef.current) {
         markInstanceRef.current.unmark();
       }
-      
-      // Delay slightly to ensure text layer DOM is fully populated by react-pdf
-      setTimeout(() => {
-        const textLayer = docRef.current?.querySelector('.react-pdf__Page__textContent');
-        if (textLayer) {
-          markInstanceRef.current = new Mark(textLayer as HTMLElement);
-          
-          // Using a more forgiving accuracy for PDF text layers
-          markInstanceRef.current.mark(activeRadarQuote, {
-            accuracy: "partially",
-            separateWordSearch: false,
-            acrossElements: true,
-            className: "bg-green-300 text-black px-0.5 rounded shadow-[0_0_10px_rgba(7ade80,0.8)] animate-pulse",
-            done: () => {
-              // Scroll to the first highlighted mark
-              const highlighted = textLayer.querySelector('mark');
-              if (highlighted && scrollRef.current) {
-                highlighted.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              }
-            }
+      markInstanceRef.current = new Mark(textLayer as HTMLElement);
+
+      // 1. X-Ray Mode: Highlight ALL x-ray chunks on this page with amber/orange
+      if (xRayHighlightMode && xRayResults) {
+        const pageResults = xRayResults.filter(r => r.pageNumber === pageNumber);
+        if (pageResults.length > 0) {
+          // Get first 30 words of each chunk for marking (full text may be too long for mark.js)
+          pageResults.forEach(result => {
+            const words = result.text.split(/\s+/);
+            const markText = words.slice(0, Math.min(words.length, 25)).join(' ');
+            markInstanceRef.current.mark(markText, {
+              accuracy: "partially",
+              separateWordSearch: false,
+              acrossElements: true,
+              className: "xray-highlight",
+            });
           });
         }
-      }, 300); // 300ms delay for react-pdf to render text nodes
-    }
+      }
+
+      // 2. Active quote (from clicking a sidebar item): Green highlight + scroll
+      if (activeRadarQuote) {
+        const words = activeRadarQuote.split(/\s+/);
+        const markText = words.slice(0, Math.min(words.length, 25)).join(' ');
+        markInstanceRef.current.mark(markText, {
+          accuracy: "partially",
+          separateWordSearch: false,
+          acrossElements: true,
+          className: "radar-active-highlight",
+          done: () => {
+            const highlighted = textLayer.querySelector('mark.radar-active-highlight');
+            if (highlighted && scrollRef.current) {
+              highlighted.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+          }
+        });
+      }
+    }, 350);
   };
+
+  // Re-trigger highlights when activeRadarQuote changes on the SAME page
+  useEffect(() => {
+    if (docRef.current) {
+      handlePageRenderSuccess();
+    }
+  }, [activeRadarQuote, xRayHighlightMode]);
 
   const handleRadarSearch = async (queryOverride?: string) => {
     const query = queryOverride || radarQuery;
@@ -532,19 +558,20 @@ export function SmartReader({
     if (!pdfFile) return;
     setIsXRayScanning(true);
     setXRayResults(null);
+    setXRayHighlightMode(false);
     try {
       const textArray = await extractPdfText(pdfFile);
-      // Yerel NLP (Local TextRank) kullanarak anında hesapla (Sıfır API)
       const results = localXRay(textArray);
       
-      // Simulating a small delay just so the user sees it's "scanning"
       await new Promise(r => setTimeout(r, 600));
 
       setXRayResults(results as any);
+      setXRayHighlightMode(true); // Enable PDF highlighting
       
       if (results.length > 0) {
         setPageNumber(results[0].pageNumber);
         setActiveRadarQuote(results[0].text);
+        toast.success(`${results.length} kritik bölge tespit edildi!`);
       } else {
         toast.info("X-Ray haritası çıkarılamadı.");
       }
@@ -906,7 +933,7 @@ export function SmartReader({
                   setIsXRayOpen(!isXRayOpen);
                   if (!isXRayOpen) setIsRadarOpen(false); // Close other
                 }}
-                className={`p-1.5 rounded-md transition-colors ${isXRayOpen ? 'bg-yellow-500 text-white shadow-sm' : 'text-muted-foreground hover:text-yellow-500'}`}
+                className={`p-1.5 rounded-md transition-colors ${isXRayOpen ? 'bg-orange-500 text-white shadow-sm' : 'text-muted-foreground hover:text-orange-500'}`}
                 title="X-Ray (Hızlı Okuma Rehberi)"
               >
                 <Zap size={14} />
@@ -1095,48 +1122,67 @@ export function SmartReader({
                 className="bg-card border-l border-border flex flex-col h-full overflow-hidden shrink-0 shadow-2xl z-20"
               >
                 <div className="p-4 border-b border-border bg-muted/30 flex items-center justify-between shrink-0">
-                  <h3 className="font-bold flex items-center gap-2"><Zap className="text-yellow-500" size={18} /> Hızlı Okuma (X-Ray)</h3>
-                  <button onClick={() => setIsXRayOpen(false)} className="p-1 hover:bg-muted rounded-md"><X size={16} /></button>
+                  <h3 className="font-bold flex items-center gap-2"><Zap className="text-orange-500" size={18} /> Hızlı Okuma (X-Ray)</h3>
+                  <button onClick={() => { setIsXRayOpen(false); setXRayHighlightMode(false); setActiveRadarQuote(null); }} className="p-1 hover:bg-muted rounded-md"><X size={16} /></button>
                 </div>
                 <div className="p-4 flex-1 overflow-y-auto custom-scrollbar flex flex-col gap-4">
                   <div className="flex flex-col gap-2">
-                    <p className="text-xs text-muted-foreground font-medium">Zamanınız kısıtlı mı? Tüm PDF'i okumak yerine sadece en kritik %20'lik kısımları işaretleyerek makalenin %80'ine hakim olun.</p>
+                    <p className="text-xs text-muted-foreground font-medium">Makale yapısını, akademik kalıpları ve yazarın kendi katkısını analiz ederek en kritik bölgeleri tespit eder. Bulunan yerler PDF üzerinde <span className="text-orange-500 font-bold">turuncu</span> ile işaretlenir.</p>
                     <button 
                       onClick={handleXRayScan}
                       disabled={isXRayScanning}
-                      className="w-full mt-2 bg-yellow-500 hover:bg-yellow-600 text-white font-bold py-2.5 rounded-lg flex items-center justify-center gap-2 disabled:opacity-50 transition-colors shadow-sm"
+                      className="w-full mt-2 bg-orange-500 hover:bg-orange-600 text-white font-bold py-2.5 rounded-lg flex items-center justify-center gap-2 disabled:opacity-50 transition-colors shadow-sm"
                     >
                       {isXRayScanning ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div> : <><Zap size={16} /> Röntgeni Çek</>}
                     </button>
+
+                    {/* Highlight Toggle */}
+                    {xRayResults && xRayResults.length > 0 && (
+                      <button 
+                        onClick={() => { setXRayHighlightMode(!xRayHighlightMode); setActiveRadarQuote(null); }}
+                        className={`w-full mt-1 py-2 rounded-lg flex items-center justify-center gap-2 text-xs font-semibold transition-all border ${xRayHighlightMode ? 'bg-orange-500/10 border-orange-500/50 text-orange-600' : 'bg-muted border-border text-muted-foreground hover:border-orange-500/30'}`}
+                      >
+                        <span className={`w-3 h-3 rounded-full border-2 ${xRayHighlightMode ? 'bg-orange-500 border-orange-500' : 'border-muted-foreground'}`} />
+                        {xRayHighlightMode ? 'PDF İşaretleri Açık' : 'PDF İşaretlerini Aç'}
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex-1 flex flex-col mt-2">
                     {isXRayScanning ? (
                       <div className="flex-1 flex flex-col items-center justify-center text-center opacity-70 animate-pulse">
-                        <Zap size={32} className="text-yellow-500 mb-3" />
-                        <p className="text-sm font-medium">Yapay Zeka Okuma Listesi Çıkarıyor...</p>
-                        <p className="text-xs text-muted-foreground mt-1">Bu işlem 5-10 saniye sürebilir.</p>
+                        <Zap size={32} className="text-orange-500 mb-3" />
+                        <p className="text-sm font-medium">NLP Motoru Makaleyi Analiz Ediyor...</p>
+                        <p className="text-xs text-muted-foreground mt-1">Bölüm tespiti, akademik kalıp analizi ve puanlama yapılıyor.</p>
                       </div>
                     ) : xRayResults ? (
                       <div className="flex flex-col gap-3 pb-8">
-                        <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1 flex items-center gap-1">Okuma Çalma Listesi ({xRayResults.length} Adım)</h4>
+                        <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1 flex items-center gap-1">Okuma Çalma Listesi ({xRayResults.length} Bölge)</h4>
                         {xRayResults.length === 0 && (
                           <p className="text-sm text-center text-muted-foreground py-4">Bu makaleden anlamlı bir liste çıkarılamadı.</p>
                         )}
-                        {xRayResults.map((res: any, i) => (
+                        {xRayResults.map((res: any, i: number) => (
                           <button
                             key={i}
                             onClick={() => {
                               setPageNumber(res.pageNumber);
                               setActiveRadarQuote(res.text);
                             }}
-                            className={`text-left p-3 rounded-xl border transition-all hover:scale-[1.02] flex flex-col gap-2 ${activeRadarQuote === res.text ? 'border-yellow-500 bg-yellow-500/5 shadow-sm' : 'bg-card hover:border-yellow-500/50'}`}
+                            className={`text-left p-3 rounded-xl border transition-all hover:scale-[1.02] flex flex-col gap-2 ${activeRadarQuote === res.text ? 'border-orange-500 bg-orange-500/10 shadow-md' : 'bg-card hover:border-orange-500/50'}`}
                           >
                             <div className="flex justify-between items-center w-full">
                               <span className="text-xs font-bold text-foreground">{i + 1}. {res.title}</span>
-                              <span className="text-[10px] font-bold bg-yellow-500 text-white px-1.5 py-0.5 rounded">Sayfa {res.pageNumber}</span>
+                              <span className="text-[10px] font-bold bg-orange-500 text-white px-1.5 py-0.5 rounded">Sayfa {res.pageNumber}</span>
                             </div>
-                            <p className="text-xs text-foreground/90 italic leading-relaxed line-clamp-4">"{res.text}"</p>
+                            <p className="text-xs text-foreground/90 italic leading-relaxed line-clamp-4">&quot;{res.text}&quot;</p>
+                            {res.score && (
+                              <div className="flex items-center gap-1 mt-1">
+                                <div className="h-1.5 flex-1 bg-muted rounded-full overflow-hidden">
+                                  <div className="h-full bg-orange-500 rounded-full transition-all" style={{ width: `${Math.min(res.score * 100, 100)}%` }} />
+                                </div>
+                                <span className="text-[9px] text-muted-foreground font-mono">{(res.score * 100).toFixed(0)}%</span>
+                              </div>
+                            )}
                           </button>
                         ))}
                       </div>
