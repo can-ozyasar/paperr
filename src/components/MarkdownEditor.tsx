@@ -127,11 +127,6 @@ export function MarkdownEditor({ docId = "general", docName }: { docId?: string,
       
       if (!isAutoSave) {
         toast.success("Not versiyonlandı ve GitHub'a kaydedildi!");
-      } else {
-        toast.success("Buluta Kaydedildi", { 
-          description: "Notunuz arka planda otomatik olarak GitHub'a senkronize edildi.",
-          duration: 3000, 
-        });
       }
     } catch (error: any) {
       if (!isAutoSave) {
@@ -184,6 +179,60 @@ export function MarkdownEditor({ docId = "general", docName }: { docId?: string,
       textarea.focus();
       textarea.setSelectionRange(start + prefix.length, end + prefix.length);
     }, 0);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter') {
+      const textarea = textareaRef.current;
+      if (!textarea) return;
+
+      const start = textarea.selectionStart;
+      const beforeCursor = content.substring(0, start);
+      const lastNewline = beforeCursor.lastIndexOf("\n");
+      const currentLine = beforeCursor.substring(lastNewline + 1);
+
+      const unorderedMatch = currentLine.match(/^(\s*)-\s+(.*)$/);
+      const orderedMatch = currentLine.match(/^(\s*)(\d+)\.\s+(.*)$/);
+
+      if (unorderedMatch) {
+        e.preventDefault();
+        const isEmpty = unorderedMatch[2].trim() === '';
+        if (isEmpty) {
+          // Remove the empty bullet prefix
+          setContent(content.substring(0, start - currentLine.length) + '\n' + content.substring(start));
+          setTimeout(() => {
+            textarea.focus();
+            textarea.setSelectionRange(start - currentLine.length + 1, start - currentLine.length + 1);
+          }, 0);
+        } else {
+          const prefix = `\n${unorderedMatch[1]}- `;
+          setContent(content.substring(0, start) + prefix + content.substring(start));
+          setTimeout(() => {
+            textarea.focus();
+            textarea.setSelectionRange(start + prefix.length, start + prefix.length);
+          }, 0);
+        }
+      } else if (orderedMatch) {
+        e.preventDefault();
+        const isEmpty = orderedMatch[3].trim() === '';
+        if (isEmpty) {
+          // Remove the empty number prefix
+          setContent(content.substring(0, start - currentLine.length) + '\n' + content.substring(start));
+          setTimeout(() => {
+            textarea.focus();
+            textarea.setSelectionRange(start - currentLine.length + 1, start - currentLine.length + 1);
+          }, 0);
+        } else {
+          const nextNum = parseInt(orderedMatch[2], 10) + 1;
+          const prefix = `\n${orderedMatch[1]}${nextNum}. `;
+          setContent(content.substring(0, start) + prefix + content.substring(start));
+          setTimeout(() => {
+            textarea.focus();
+            textarea.setSelectionRange(start + prefix.length, start + prefix.length);
+          }, 0);
+        }
+      }
+    }
   };
 
   return (
@@ -331,6 +380,7 @@ export function MarkdownEditor({ docId = "general", docName }: { docId?: string,
                 onChange={(e) => setContent(e.target.value)}
                 onFocus={() => setIsFocused(true)}
                 onBlur={() => setIsFocused(false)}
+                onKeyDown={handleKeyDown}
                 className="w-full h-full bg-transparent resize-none outline-none text-foreground font-mono text-[15px] leading-relaxed placeholder:text-muted-foreground"
                 placeholder="# Makale Notları&#10;&#10;Bu makaleden öğrendiklerimi buraya yazacağım...&#10;&#10;[[Önemli Konseptler]]"
               />

@@ -313,13 +313,50 @@ export function SmartReader({
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed) return;
 
+    let clientX, clientY;
+    if ('touches' in e) {
+       if (e.changedTouches.length > 1) return;
+       clientX = e.changedTouches[0].clientX;
+       clientY = e.changedTouches[0].clientY;
+    } else {
+       clientX = (e as React.MouseEvent).clientX;
+       clientY = (e as React.MouseEvent).clientY;
+    }
+
+    if (docRef.current) {
+       const docRect = docRef.current.getBoundingClientRect();
+       const x = clientX - docRect.left;
+       const y = clientY - docRect.top;
+
+       // Find if x, y is inside any highlight rect
+       for (const h of highlights) {
+         if (!h.apiResult) continue;
+         const ratio = scale / h.scale;
+         for (const r of h.rects) {
+           const rTop = r.top * ratio;
+           const rLeft = r.left * ratio;
+           const rBottom = rTop + r.height * ratio;
+           const rRight = rLeft + r.width * ratio;
+           // Add a small buffer for easier clicking
+           if (x >= rLeft - 2 && x <= rRight + 2 && y >= rTop - 2 && y <= rBottom + 2) {
+              setResultModal({ 
+                show: true, 
+                title: h.apiResult.type === 'translation' ? 'Çeviri Sonucu' : 'Basitleştirilmiş Metin', 
+                text: h.apiResult.text, 
+                originalText: h.apiResult.originalText 
+              });
+              setIsWidgetMinimized(false);
+              return;
+           }
+         }
+       }
+    }
+
     let target: HTMLElement;
     if ('touches' in e) {
-       // Ignore multi-touch
-       if (e.changedTouches.length > 1) return;
-       target = document.elementFromPoint(e.changedTouches[0].clientX, e.changedTouches[0].clientY) as HTMLElement;
+       target = document.elementFromPoint(clientX, clientY) as HTMLElement;
     } else {
-       target = e.target as HTMLElement;
+       target = (e as React.MouseEvent).target as HTMLElement;
     }
 
     if (target && target.tagName === 'SPAN' && target.closest('.react-pdf__Page__textContent')) {
@@ -655,18 +692,7 @@ export function SmartReader({
                     return h.rects.map((r, i) => (
                       <div 
                         key={`${h.id}-${i}`}
-                        className={`absolute rounded-sm opacity-60 ${hasResult ? 'pointer-events-auto cursor-pointer hover:opacity-80 transition-opacity' : ''}`}
-                        onClick={() => {
-                          if (h.apiResult) {
-                            setResultModal({ 
-                              show: true, 
-                              title: h.apiResult.type === 'translation' ? 'Çeviri Sonucu' : 'Basitleştirilmiş Metin', 
-                              text: h.apiResult.text, 
-                              originalText: h.apiResult.originalText 
-                            });
-                            setIsWidgetMinimized(false);
-                          }
-                        }}
+                        className={`absolute rounded-sm opacity-60 pointer-events-none`}
                         style={{
                           top: r.top * ratio,
                           left: r.left * ratio,

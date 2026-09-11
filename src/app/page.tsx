@@ -14,7 +14,7 @@ const SmartReader = dynamic(() => import("@/components/SmartReader").then(mod =>
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState<NavTab>("reader");
-  const [readerWidth, setReaderWidth] = useState(50);
+  const [readerWidth, setReaderWidth] = useState(45);
   const [hasPdf, setHasPdf] = useState(false);
   
   // Workspace State
