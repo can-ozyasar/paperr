@@ -254,3 +254,45 @@ export const analyzeImage = async (base64Image: string): Promise<string> => {
     return `Yapay Zeka Hatası: ${e.message}`;
   }
 };
+
+/**
+ * Radar API: Finds specific information in the paper text.
+ */
+export const findInPaper = async (query: string, pdfText: {pageNumber: number, text: string}[]): Promise<{pageNumber: number, quote: string}[]> => {
+  const aiToken = typeof window !== "undefined" ? localStorage.getItem("paperr_ai_token") : null;
+  if (!aiToken) throw new Error("Radar için Gemini API Anahtarı gereklidir.");
+
+  const contextStr = pdfText.map(p => `--- PAGE ${p.pageNumber} ---\n${p.text}`).join("\n\n");
+  
+  const prompt = `You are a helpful academic librarian. Your job is to find the exact pages and original English quotes from the following paper that answer the user's query.
+Do NOT summarize the answer. Instead, extract the most relevant sentences or paragraphs directly from the paper.
+
+User Query: "${query}"
+
+Return the result STRICTLY as a JSON array of objects. Each object must have:
+- "pageNumber" (integer)
+- "quote" (string, the exact original English text from that page)
+
+Max 3 results. If no results found, return [].
+
+Paper Content:
+${contextStr}
+`;
+
+  try {
+    const rawRes = await callGemini(prompt, aiToken);
+    
+    // Attempt to parse JSON from the markdown block or raw text
+    const jsonMatch = rawRes.match(/```json\n([\s\S]*?)\n```/);
+    const jsonStr = jsonMatch ? jsonMatch[1] : rawRes;
+    
+    const parsed = JSON.parse(jsonStr.trim());
+    if (Array.isArray(parsed)) {
+      return parsed;
+    }
+    return [];
+  } catch (e: any) {
+    console.error("Gemini Radar Error:", e);
+    throw new Error(e.message || "Radar taraması başarısız oldu.");
+  }
+};

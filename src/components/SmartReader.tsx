@@ -4,11 +4,13 @@ import React, { useState, useEffect, useRef } from "react";
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
-import { translateWord, simplifyText } from "@/lib/api";
+import { translateWord, simplifyText, findInPaper } from "@/lib/api";
 import { uploadPdfToGitHub, fetchPdfsFromGitHub } from "@/lib/github";
+import { extractPdfText } from "@/lib/pdfUtils";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, FileText, X, Hand, MousePointer2, Cloud, Highlighter, Plus, Minus, Maximize2, Move, Crop, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, FileText, X, Hand, MousePointer2, Cloud, Highlighter, Plus, Minus, Maximize2, Move, Crop, Sparkles, Radar, Search, Target } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import Mark from 'mark.js';
 
 // Setup PDF worker
 if (typeof window !== "undefined") {
@@ -69,6 +71,11 @@ export function SmartReader({
   const [pageNumber, setPageNumber] = useState<number>(1);
   const [scale, setScale] = useState<number>(1.2);
 
+  // Clear highlights when page changes
+  useEffect(() => {
+    setHighlights([]);
+  }, [pageNumber]);
+
   // GitHub State
   const [githubPdfs, setGithubPdfs] = useState<{name: string, download_url: string}[]>([]);
   const [isUploading, setIsUploading] = useState(false);
@@ -86,6 +93,14 @@ export function SmartReader({
   const [cropStart, setCropStart] = useState<{x: number, y: number} | null>(null);
   const [cropCurrent, setCropCurrent] = useState<{x: number, y: number} | null>(null);
   const [cropPopup, setCropPopup] = useState<{show: boolean, x: number, y: number, base64: string, rect: HighlightRect} | null>(null);
+
+  // Radar State
+  const [isRadarOpen, setIsRadarOpen] = useState(false);
+  const [radarQuery, setRadarQuery] = useState("");
+  const [isRadarScanning, setIsRadarScanning] = useState(false);
+  const [radarResults, setRadarResults] = useState<{pageNumber: number, quote: string}[] | null>(null);
+  const [activeRadarQuote, setActiveRadarQuote] = useState<string | null>(null);
+  const markInstanceRef = useRef<any>(null);
   
   const scaleRef = useRef(scale);
   useEffect(() => {
@@ -418,6 +433,61 @@ export function SmartReader({
       toast.error(e.message || "Görsel yüklenemedi. GitHub ayarlarınızı kontrol edin.");
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handlePageRenderSuccess = () => {
+    if (activeRadarQuote && docRef.current) {
+      if (markInstanceRef.current) {
+        markInstanceRef.current.unmark();
+      }
+      
+      // Delay slightly to ensure text layer DOM is fully populated by react-pdf
+      setTimeout(() => {
+        const textLayer = docRef.current?.querySelector('.react-pdf__Page__textContent');
+        if (textLayer) {
+          markInstanceRef.current = new Mark(textLayer as HTMLElement);
+          
+          // Using a more forgiving accuracy for PDF text layers
+          markInstanceRef.current.mark(activeRadarQuote, {
+            accuracy: "partially",
+            separateWordSearch: false,
+            acrossElements: true,
+            className: "bg-green-300 text-black px-0.5 rounded shadow-[0_0_10px_rgba(7ade80,0.8)] animate-pulse",
+            done: () => {
+              // Scroll to the first highlighted mark
+              const highlighted = textLayer.querySelector('mark');
+              if (highlighted && scrollRef.current) {
+                highlighted.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }
+            }
+          });
+        }
+      }, 300); // 300ms delay for react-pdf to render text nodes
+    }
+  };
+
+  const handleRadarSearch = async (queryOverride?: string) => {
+    const query = queryOverride || radarQuery;
+    if (!query || !pdfFile) return;
+
+    setIsRadarScanning(true);
+    setRadarResults(null);
+    try {
+      const textArray = await extractPdfText(pdfFile);
+      const results = await findInPaper(query, textArray);
+      setRadarResults(results);
+      
+      if (results.length > 0) {
+        setPageNumber(results[0].pageNumber);
+        setActiveRadarQuote(results[0].quote);
+      } else {
+        toast.info("Bu bilgiye makalede ulaşılamadı.");
+      }
+    } catch (error: any) {
+      toast.error(error.message || "Radar taraması başarısız oldu.");
+    } finally {
+      setIsRadarScanning(false);
     }
   };
 
@@ -754,6 +824,14 @@ export function SmartReader({
               >
                 <Crop size={14} />
               </button>
+              <div className="w-px h-4 bg-border mx-1"></div>
+              <button 
+                onClick={() => setIsRadarOpen(!isRadarOpen)}
+                className={`p-1.5 rounded-md transition-colors ${isRadarOpen ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-primary'}`}
+                title="Makale Radarı (Hedefli Okuma)"
+              >
+                <Radar size={14} />
+              </button>
             </div>
 
             <div className="flex items-center gap-2">
@@ -770,9 +848,11 @@ export function SmartReader({
             </div>
           </div>
           
-          {/* PDF Document Container */}
-          <div 
-            ref={scrollRef}
+          {/* PDF Document Container & Radar Wrap */}
+          <div className="flex-1 overflow-hidden relative flex">
+            {/* PDF Viewport */}
+            <div 
+              ref={scrollRef}
             onMouseDown={handleMouseDown}
             onMouseMove={handleMouseMove}
             onMouseUp={handleMouseUp}
@@ -794,6 +874,7 @@ export function SmartReader({
                     scale={scale} 
                     renderTextLayer={true} 
                     renderAnnotationLayer={true}
+                    onRenderSuccess={handlePageRenderSuccess}
                     className="rounded overflow-hidden bg-white"
                   />
                 </Document>
@@ -833,6 +914,97 @@ export function SmartReader({
                 )}
               </div>
             </div>
+          </div>
+          
+          {/* Radar UI Panel */}
+          <AnimatePresence>
+            {isRadarOpen && (
+              <motion.div 
+                initial={{ width: 0, opacity: 0 }}
+                animate={{ width: 320, opacity: 1 }}
+                exit={{ width: 0, opacity: 0 }}
+                className="bg-card border-l border-border flex flex-col h-full overflow-hidden shrink-0 shadow-2xl z-20"
+              >
+                <div className="p-4 border-b border-border bg-muted/30 flex items-center justify-between shrink-0">
+                  <h3 className="font-bold flex items-center gap-2"><Radar className="text-primary" size={18} /> Makale Radarı</h3>
+                  <button onClick={() => setIsRadarOpen(false)} className="p-1 hover:bg-muted rounded-md"><X size={16} /></button>
+                </div>
+                <div className="p-4 flex-1 overflow-y-auto custom-scrollbar flex flex-col gap-4">
+                  <div className="flex flex-col gap-2">
+                    <p className="text-xs text-muted-foreground font-medium">Ne arıyorsunuz?</p>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={radarQuery}
+                        onChange={(e) => setRadarQuery(e.target.value)}
+                        placeholder="Örn: Veri seti nedir?"
+                        className="w-full bg-background border border-border rounded-lg pl-3 pr-9 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                        onKeyDown={(e) => { if (e.key === 'Enter') handleRadarSearch(); }}
+                      />
+                      <button 
+                        onClick={() => handleRadarSearch()}
+                        disabled={!radarQuery || isRadarScanning}
+                        className="absolute right-1.5 top-1.5 p-1 bg-primary text-primary-foreground rounded-md disabled:opacity-50"
+                      >
+                        {isRadarScanning ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div> : <Search size={14} />}
+                      </button>
+                    </div>
+                    
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {["Ana Katkı", "Metodoloji", "Veri Seti"].map(preset => (
+                        <button 
+                          key={preset}
+                          onClick={() => { setRadarQuery(preset); handleRadarSearch(preset); }}
+                          className="text-[10px] bg-muted hover:bg-primary/10 hover:text-primary px-2 py-1 rounded-full border border-border transition-colors font-medium"
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex-1 flex flex-col">
+                    {isRadarScanning ? (
+                      <div className="flex-1 flex flex-col items-center justify-center text-center opacity-70 animate-pulse">
+                        <Radar size={32} className="text-primary mb-3" />
+                        <p className="text-sm font-medium">PDF hızla taranıyor...</p>
+                        <p className="text-xs text-muted-foreground mt-1">Sayfa sayısına bağlı olarak kısa sürebilir.</p>
+                      </div>
+                    ) : radarResults ? (
+                      <div className="flex flex-col gap-3 pb-8">
+                        <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1 flex items-center gap-1"><Target size={12}/> {radarResults.length} Sonuç Bulundu</h4>
+                        {radarResults.length === 0 && (
+                          <p className="text-sm text-center text-muted-foreground py-4">Bu makalede eşleşme bulunamadı.</p>
+                        )}
+                        {radarResults.map((res, i) => (
+                          <button
+                            key={i}
+                            onClick={() => {
+                              setPageNumber(res.pageNumber);
+                              setActiveRadarQuote(res.quote);
+                            }}
+                            className={`text-left p-3 rounded-xl border transition-all hover:scale-[1.02] flex flex-col gap-2 ${activeRadarQuote === res.quote ? 'border-primary bg-primary/5 shadow-sm' : 'bg-card hover:border-primary/50'}`}
+                          >
+                            <div className="flex justify-between items-center w-full">
+                              <span className="text-[10px] font-bold bg-primary text-primary-foreground px-1.5 py-0.5 rounded">Sayfa {res.pageNumber}</span>
+                            </div>
+                            <p className="text-xs text-foreground/90 italic leading-relaxed line-clamp-5">"{res.quote}"</p>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="flex-1 flex flex-col items-center justify-center text-center opacity-50 p-4">
+                        <Target size={32} className="mb-3" />
+                        <p className="text-sm font-medium">Makale içinde kaybolmayın.</p>
+                        <p className="text-xs mt-2">Yapay zeka bütün makaleyi tarasın ve tam olarak okumanız gereken orijinal İngilizce paragrafa sizi yönlendirsin.</p>
+                      </div>
+                    )}
+                  </div>
+
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
           </div>
         </div>
       )}
@@ -903,13 +1075,6 @@ export function SmartReader({
               </div>
             ) : (
               <>
-                <button
-                  onClick={handleCropActionVision}
-                  className="flex-1 md:flex-none justify-center px-3 py-2.5 md:py-1.5 text-xs text-foreground hover:bg-muted rounded-lg md:rounded transition-colors font-medium flex items-center gap-1.5"
-                >
-                  <Sparkles size={16} className="text-blue-500" /> <span className="hidden md:inline">Yapay Zekaya Sor</span>
-                </button>
-                <div className="w-px bg-border my-2 md:my-1 mx-0.5 hidden md:block"></div>
                 <button
                   onClick={handleCropActionNote}
                   className="flex-1 md:flex-none justify-center px-3 py-2.5 md:py-1.5 text-xs text-primary-foreground bg-primary hover:opacity-90 rounded-lg md:rounded transition-colors font-bold flex items-center gap-1.5"
