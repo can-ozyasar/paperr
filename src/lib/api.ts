@@ -206,3 +206,51 @@ Text:
   const result = `Metin basitleştirme/özetleme işlemi için Yapay Zeka (LLM) API bağlantısı gereklidir. Lütfen sistem ayarlarından geçerli bir Gemini API anahtarı ekleyin.`;
   return result;
 };
+
+/**
+ * Main API function to analyze an image using Gemini Vision
+ */
+export const analyzeImage = async (base64Image: string): Promise<string> => {
+  const aiToken = typeof window !== "undefined" ? localStorage.getItem("paperr_ai_token") : null;
+  if (!aiToken) {
+    return `Görsel analizi için Yapay Zeka (LLM) API bağlantısı gereklidir. Lütfen sistem ayarlarından geçerli bir Gemini API anahtarı ekleyin.`;
+  }
+
+  try {
+    const prompt = "Sen uzman bir bilim insanı ve akademisyensin. Lütfen bu görseli (grafik, tablo veya figür olabilir) detaylı bir şekilde analiz et ve akademik bir dille ancak anlaşılır şekilde Türkçe olarak açıkla. Görseldeki ana bulguları, eksenleri, trendleri veya tablo verilerini madde madde veya akıcı bir paragraf halinde sun. Sadece analizi yaz, başka giriş cümlesi kullanma.";
+    const model = "gemini-1.5-pro"; // Use 1.5 pro for vision capabilities
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${aiToken}`;
+    
+    const base64Content = base64Image.includes(',') ? base64Image.split(',')[1] : base64Image;
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{
+          parts: [
+            { text: prompt },
+            {
+              inline_data: {
+                mime_type: "image/png",
+                data: base64Content
+              }
+            }
+          ]
+        }],
+        generationConfig: { temperature: 0.4 }
+      })
+    });
+
+    if (!response.ok) {
+      const err = await response.json();
+      throw new Error(err.error?.message || "Gemini Vision API Hatası");
+    }
+
+    const data = await response.json();
+    return data.candidates[0].content.parts[0].text;
+  } catch (e: any) {
+    console.error("Gemini Vision Error", e);
+    return `Yapay Zeka Hatası: ${e.message}`;
+  }
+};

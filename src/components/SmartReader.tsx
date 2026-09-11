@@ -7,7 +7,7 @@ import 'react-pdf/dist/Page/TextLayer.css';
 import { translateWord, simplifyText } from "@/lib/api";
 import { uploadPdfToGitHub, fetchPdfsFromGitHub } from "@/lib/github";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, FileText, X, Hand, MousePointer2, Cloud, Highlighter, Plus, Minus, Maximize2, Move } from "lucide-react";
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, FileText, X, Hand, MousePointer2, Cloud, Highlighter, Plus, Minus, Maximize2, Move, Crop, Sparkles } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
 // Setup PDF worker
@@ -52,7 +52,7 @@ export function SmartReader({
     rects: HighlightRect[]; 
     scale: number; 
     color: string;
-    apiResult?: { type: "translation" | "simplification", text: string, originalText: string };
+    apiResult?: { type: "translation" | "simplification" | "vision", text: string, originalText: string };
   };
   const [highlights, setHighlights] = useState<Highlight[]>([]);
   const [isWidgetMinimized, setIsWidgetMinimized] = useState(false);
@@ -75,11 +75,17 @@ export function SmartReader({
   const [urlInput, setUrlInput] = useState("");
   const [isUrlLoading, setIsUrlLoading] = useState(false);
 
-  // Pan Mode State
+  // Pan & Crop Mode State
   const [isPanMode, setIsPanMode] = useState(false);
+  const [isCropMode, setIsCropMode] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [startX, setStartX] = useState(0);
   const [startY, setStartY] = useState(0);
+  
+  // Crop selection coords
+  const [cropStart, setCropStart] = useState<{x: number, y: number} | null>(null);
+  const [cropCurrent, setCropCurrent] = useState<{x: number, y: number} | null>(null);
+  const [cropPopup, setCropPopup] = useState<{show: boolean, x: number, y: number, base64: string, rect: HighlightRect} | null>(null);
   
   const scaleRef = useRef(scale);
   useEffect(() => {
@@ -308,7 +314,7 @@ export function SmartReader({
   };
 
   const handleContainerClick = (e: React.MouseEvent | React.TouchEvent) => {
-    if (isPanMode || isDragging) return;
+    if (isPanMode || isDragging || isCropMode) return;
     
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed) return;
@@ -376,6 +382,45 @@ export function SmartReader({
     }
   };
 
+  const handleCropActionVision = async () => {
+    if (!cropPopup) return;
+    setIsLoading(true);
+    try {
+      const { analyzeImage } = await import('@/lib/api');
+      const resText = await analyzeImage(cropPopup.base64);
+      setResultModal({ show: true, title: "Görsel Analizi", text: resText, originalText: "Seçilen Görsel/Tablo Analizi" });
+      setIsWidgetMinimized(false);
+      setCropPopup(null);
+      setCropStart(null);
+      setCropCurrent(null);
+    } catch (e: any) {
+      toast.error(e.message || "Analiz başarısız oldu.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleCropActionNote = async () => {
+    if (!cropPopup) return;
+    setIsLoading(true);
+    try {
+      const { uploadImageToGitHub } = await import('@/lib/github');
+      const filename = `crop_${Date.now()}.png`;
+      const url = await uploadImageToGitHub(cropPopup.base64, filename);
+      
+      const event = new CustomEvent('add-to-note', { detail: `\n![Görsel Analizi](${url})\n\n` });
+      window.dispatchEvent(event);
+      toast.success("Görsel nota eklendi!");
+      setCropPopup(null);
+      setCropStart(null);
+      setCropCurrent(null);
+    } catch (e: any) {
+      toast.error(e.message || "Görsel yüklenemedi. GitHub ayarlarınızı kontrol edin.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleAddToNote = (textToAdd: string) => {
     const event = new CustomEvent('add-to-note', { detail: `> ${textToAdd}\n\n` });
     window.dispatchEvent(event);
@@ -412,8 +457,19 @@ export function SmartReader({
     toast.success("Metin işaretlendi!");
   };
 
-  // --- Mouse Panning Handlers ---
+  // --- Mouse Panning & Crop Handlers ---
   const handleMouseDown = (e: React.MouseEvent) => {
+    if (isCropMode && e.button === 0 && docRef.current) {
+      e.preventDefault();
+      const docRect = docRef.current.getBoundingClientRect();
+      const x = e.clientX - docRect.left;
+      const y = e.clientY - docRect.top;
+      setCropStart({ x, y });
+      setCropCurrent({ x, y });
+      setCropPopup(null);
+      return;
+    }
+
     // Pan Mode aktifken (veya orta tekerleğe basıldığında) sürükleme yapılsın
     if ((isPanMode && e.button === 0) || e.button === 1) {
       e.preventDefault();
@@ -428,6 +484,15 @@ export function SmartReader({
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
+    if (isCropMode && cropStart && docRef.current) {
+      e.preventDefault();
+      const docRect = docRef.current.getBoundingClientRect();
+      const x = e.clientX - docRect.left;
+      const y = e.clientY - docRect.top;
+      setCropCurrent({ x, y });
+      return;
+    }
+
     if (!isDragging || !scrollRef.current) return;
     e.preventDefault();
     const x = e.pageX - scrollRef.current.offsetLeft;
@@ -438,102 +503,108 @@ export function SmartReader({
     scrollRef.current.scrollTop = scrollTop - walkY;
   };
 
-  const handleMouseUp = () => setIsDragging(false);
+  const extractCropImage = (rect: HighlightRect) => {
+    const canvas = document.querySelector('.react-pdf__Page__canvas') as HTMLCanvasElement;
+    if (!canvas) return;
+    
+    const cssWidth = canvas.getBoundingClientRect().width;
+    const nativeWidth = canvas.width;
+    const pixelRatio = nativeWidth / cssWidth;
+
+    const cropCanvas = document.createElement('canvas');
+    cropCanvas.width = rect.width * pixelRatio;
+    cropCanvas.height = rect.height * pixelRatio;
+    
+    const ctx = cropCanvas.getContext('2d');
+    if (!ctx) return;
+    
+    const sx = rect.left * pixelRatio;
+    const sy = rect.top * pixelRatio;
+    const sw = rect.width * pixelRatio;
+    const sh = rect.height * pixelRatio;
+
+    ctx.drawImage(canvas, sx, sy, sw, sh, 0, 0, cropCanvas.width, cropCanvas.height);
+    const base64 = cropCanvas.toDataURL('image/png');
+    
+    setCropPopup({
+      show: true,
+      x: rect.left + rect.width / 2,
+      y: rect.top - 10,
+      base64,
+      rect
+    });
+  };
+
+  const handleMouseUp = (e: React.MouseEvent) => {
+    if (isCropMode && cropStart && cropCurrent) {
+      const left = Math.min(cropStart.x, cropCurrent.x);
+      const top = Math.min(cropStart.y, cropCurrent.y);
+      const width = Math.abs(cropCurrent.x - cropStart.x);
+      const height = Math.abs(cropCurrent.y - cropStart.y);
+      
+      if (width > 10 && height > 10) {
+        extractCropImage({ left, top, width, height });
+      } else {
+        setCropStart(null);
+        setCropCurrent(null);
+      }
+      return;
+    }
+    setIsDragging(false);
+  };
 
   // --- Native Wheel Handler (Fixes preventDefault passive issue) ---
   useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-
-    const handleNativeWheel = (e: WheelEvent) => {
-      // El modunda (Pan Mode) iken tekerlek yakınlaştırma yapar ve aşağı kaydırmayı engeller.
-      if (isPanMode) {
+    const handleWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) {
         e.preventDefault();
-        if (e.deltaY < 0) {
-          setScale(s => Math.min(3, s + 0.1));
-        } else {
-          setScale(s => Math.max(0.5, s - 0.1));
-        }
-      }
-      // El modunda değilse varsayılan sayfayı kaydırma (scroll) çalışır.
-    };
-
-    let initialDist = 0;
-    let initialScale = 1;
-
-    const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
-        initialDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-        initialScale = scaleRef.current;
+        const delta = e.deltaY > 0 ? -0.1 : 0.1;
+        setScale(s => Math.min(Math.max(0.5, s + delta), 3));
       }
     };
 
-    const handleTouchMove = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
-        e.preventDefault(); // Pinch sırasında sayfanın kaymasını engelle
-        const currentDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-        const newScale = Math.min(3, Math.max(0.5, initialScale * (currentDist / initialDist)));
-        setScale(newScale);
-      }
-    };
+    const container = containerRef.current;
+    if (container) {
+      container.addEventListener('wheel', handleWheel, { passive: false });
+    }
 
-    el.addEventListener("wheel", handleNativeWheel, { passive: false });
-    el.addEventListener("touchstart", handleTouchStart, { passive: false });
-    el.addEventListener("touchmove", handleTouchMove, { passive: false });
-    
     return () => {
-      el.removeEventListener("wheel", handleNativeWheel);
-      el.removeEventListener("touchstart", handleTouchStart);
-      el.removeEventListener("touchmove", handleTouchMove);
+      if (container) {
+        container.removeEventListener('wheel', handleWheel);
+      }
     };
-  }, [isPanMode]);
+  }, []);
 
   return (
-    <div className="w-full h-full relative" ref={containerRef}>
+    <div className="flex-1 flex flex-col h-full bg-background relative" ref={containerRef}>
+      {isLoading && isUploading && (
+         <div className="absolute inset-0 bg-background/80 backdrop-blur-sm z-50 flex items-center justify-center">
+            <div className="bg-card p-6 rounded-2xl shadow-2xl flex flex-col items-center gap-4 border border-border w-64 text-center">
+               <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin"></div>
+               <div>
+                  <h3 className="font-bold text-foreground">Yükleniyor...</h3>
+                  <p className="text-xs text-muted-foreground mt-1">Lütfen bekleyin</p>
+               </div>
+            </div>
+         </div>
+      )}
       
       {!pdfFile ? (
-        <div className="w-full h-full flex flex-col p-4 md:p-8 bg-background overflow-y-auto custom-scrollbar">
+        <div className="w-full h-full flex flex-col items-center justify-center p-4 md:p-8 relative overflow-hidden bg-background">
+          {/* Subtle Background Pattern */}
+          <div className="absolute inset-0 opacity-[0.03] pointer-events-none" style={{ backgroundImage: 'radial-gradient(circle at 2px 2px, currentColor 1px, transparent 0)', backgroundSize: '24px 24px' }}></div>
           
-          {githubPdfs.length > 0 ? (
-            <div className="w-full max-w-2xl mx-auto mb-10">
-              <h4 className="text-lg md:text-xl font-bold text-foreground mb-4 flex items-center gap-2">
-                <span className="text-primary">📚</span> Bunlarla Devam Edebilirsin
-              </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                {githubPdfs.map(pdf => (
-                  <button
-                    key={pdf.name}
-                    onClick={() => {
-                      if (onLoadNewDoc) {
-                        onLoadNewDoc({
-                          id: Math.random().toString(36).substring(7),
-                          name: decodeURIComponent(pdf.name),
-                          url: pdf.download_url
-                        });
-                      }
-                      setPageNumber(1);
-                    }}
-                    className="text-left bg-muted hover:bg-border text-foreground p-4 rounded-2xl transition-all hover:scale-[1.02] active:scale-[0.98] border border-transparent hover:border-primary/20 flex flex-col gap-2 shadow-sm"
-                  >
-                    <FileText size={24} className="text-primary/80" />
-                    <span className="text-sm font-bold line-clamp-2 leading-tight">{decodeURIComponent(pdf.name)}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="w-full max-w-2xl mx-auto mb-10 text-center bg-muted/30 p-6 rounded-2xl border border-border/50">
-              <span className="text-3xl mb-2 block">🐙</span>
-              <h4 className="text-md font-bold text-foreground mb-1">Eski Makaleleriniz Burada Görünür</h4>
-              <p className="text-sm text-muted-foreground">GitHub bağlantınızı sol menüdeki <b>Bulut</b> (GitHub Senk.) sekmesinden yaparak eski makalelerinize kaldığınız yerden devam edebilirsiniz.</p>
-            </div>
-          )}
-
-          <div className="w-full max-w-md mx-auto flex flex-col items-center justify-center bg-muted/30 p-6 md:p-8 rounded-3xl border border-border/50">
-            <div className="w-12 h-12 md:w-16 md:h-16 bg-background shadow-sm rounded-xl md:rounded-2xl flex items-center justify-center text-foreground mb-3 shrink-0">
-            <FileText className="w-6 h-6 md:w-8 md:h-8" />
+          <div className="w-full max-w-2xl bg-card border border-border/50 rounded-[2rem] shadow-2xl p-6 md:p-12 flex flex-col items-center relative z-10 overflow-hidden backdrop-blur-xl">
+          <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary/50 via-primary to-primary/50"></div>
+          
+          <div className="w-20 h-20 md:w-24 md:h-24 bg-primary/10 text-primary rounded-3xl flex items-center justify-center mb-6 md:mb-8 shadow-inner shadow-primary/20 animate-pulse-slow">
+            <FileText size={40} className="md:w-12 md:h-12" strokeWidth={1.5} />
           </div>
-          <h3 className="text-lg md:text-xl font-bold text-foreground mb-4">Yeni Makale Oku</h3>
+          
+          <h2 className="text-2xl md:text-4xl font-black text-foreground mb-3 md:mb-4 text-center tracking-tight">Yeni Bir Makale Açın</h2>
+          <p className="text-sm md:text-base text-muted-foreground mb-8 md:mb-10 text-center max-w-md font-medium leading-relaxed">
+            PDF dosyanızı cihazınızdan yükleyin veya direkt bir URL yapıştırarak buluta aktarın.
+          </p>
           
           <label className="bg-primary text-primary-foreground px-5 py-3 md:px-6 md:py-4 rounded-xl md:rounded-2xl font-bold text-sm md:text-lg cursor-pointer hover:opacity-90 transition-opacity shadow-lg shadow-primary/25 hover:shadow-primary/40 mb-4 md:mb-8 flex items-center gap-2 md:gap-3">
             <FileText size={20} className="md:w-6 md:h-6" /> 
@@ -576,6 +647,42 @@ export function SmartReader({
           </div>
 
           </div>
+
+          {githubPdfs.length > 0 ? (
+            <div className="w-full max-w-2xl mx-auto mt-10">
+              <h4 className="text-lg md:text-xl font-bold text-foreground mb-4 flex items-center gap-2">
+                <span className="text-primary">📚</span> Bunlarla Devam Edebilirsin
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                {githubPdfs.map(pdf => (
+                  <button
+                    key={pdf.name}
+                    onClick={() => {
+                      if (onLoadNewDoc) {
+                        onLoadNewDoc({
+                          id: Math.random().toString(36).substring(7),
+                          name: decodeURIComponent(pdf.name),
+                          url: pdf.download_url
+                        });
+                      }
+                      setPageNumber(1);
+                    }}
+                    className="text-left bg-card hover:bg-muted text-foreground p-4 rounded-2xl transition-all hover:scale-[1.02] active:scale-[0.98] border border-border/50 hover:border-primary/20 flex flex-col gap-2 shadow-sm"
+                  >
+                    <FileText size={24} className="text-primary/80" />
+                    <span className="text-sm font-bold line-clamp-2 leading-tight">{decodeURIComponent(pdf.name)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="w-full max-w-2xl mx-auto mt-10 text-center bg-card/30 p-6 rounded-2xl border border-border/50">
+              <span className="text-3xl mb-2 block">🐙</span>
+              <h4 className="text-md font-bold text-foreground mb-1">Eski Makaleleriniz Burada Görünür</h4>
+              <p className="text-sm text-muted-foreground">GitHub bağlantınızı sol menüdeki <b>Bulut</b> (GitHub Senk.) sekmesinden yaparak eski makalelerinize kaldığınız yerden devam edebilirsiniz.</p>
+            </div>
+          )}
+
         </div>
       ) : (
         <div className="w-full h-full flex flex-col">
@@ -627,18 +734,25 @@ export function SmartReader({
 
             <div className="flex items-center gap-2 border border-border p-0.5 rounded-lg bg-muted/50">
               <button 
-                onClick={() => setIsPanMode(false)}
-                className={`p-1.5 rounded-md transition-colors ${!isPanMode ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                onClick={() => { setIsPanMode(false); setIsCropMode(false); }}
+                className={`p-1.5 rounded-md transition-colors ${!isPanMode && !isCropMode ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
                 title="İmleç Aracı (Metin Seçimi)"
               >
                 <MousePointer2 size={14} />
               </button>
               <button 
-                onClick={() => setIsPanMode(true)}
+                onClick={() => { setIsPanMode(true); setIsCropMode(false); }}
                 className={`p-1.5 rounded-md transition-colors ${isPanMode ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
                 title="El Aracı (Sürükle) - Kısayol: Space"
               >
                 <Hand size={14} />
+              </button>
+              <button 
+                onClick={() => { setIsCropMode(true); setIsPanMode(false); setCropPopup(null); }}
+                className={`p-1.5 rounded-md transition-colors ${isCropMode ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                title="Kırpma Aracı (Görsel/Tablo Seçimi)"
+              >
+                <Crop size={14} />
               </button>
             </div>
 
@@ -704,6 +818,19 @@ export function SmartReader({
                     ));
                   })}
                 </div>
+
+                {/* CROP BOX PREVIEW */}
+                {isCropMode && cropStart && cropCurrent && (
+                  <div 
+                    className="absolute border-2 border-primary bg-primary/20 pointer-events-none z-20"
+                    style={{
+                      left: Math.min(cropStart.x, cropCurrent.x),
+                      top: Math.min(cropStart.y, cropCurrent.y),
+                      width: Math.abs(cropCurrent.x - cropStart.x),
+                      height: Math.abs(cropCurrent.y - cropStart.y),
+                    }}
+                  />
+                )}
               </div>
             </div>
           </div>
@@ -711,7 +838,7 @@ export function SmartReader({
       )}
 
       {/* Smart Popup */}
-      {popup.show && !isPanMode && !isDragging && (
+      {popup.show && !isPanMode && !isDragging && !isCropMode && (
         <div
           className="fixed top-4 left-4 right-4 z-[9999] md:absolute md:z-50 md:top-auto md:left-auto md:right-auto md:transform md:-translate-x-1/2 md:-translate-y-full md:pb-2 shadow-2xl transition-all duration-200"
           style={{ 
@@ -759,6 +886,50 @@ export function SmartReader({
           </div>
         </div>
       )}
+
+      {/* Crop Popup */}
+      {cropPopup?.show && !isDragging && (
+        <div
+          className="fixed top-4 left-4 right-4 z-[9999] md:absolute md:z-50 md:top-auto md:left-auto md:right-auto md:transform md:-translate-x-1/2 md:-translate-y-full md:pb-2 shadow-2xl transition-all duration-200"
+          style={{ 
+            left: typeof window !== 'undefined' && window.innerWidth >= 768 ? cropPopup.x : undefined, 
+            top: typeof window !== 'undefined' && window.innerWidth >= 768 ? cropPopup.y : undefined 
+          }}
+        >
+          <div className="bg-background border border-border rounded-xl md:rounded-lg p-2 md:p-1.5 shadow-2xl flex flex-wrap md:flex-nowrap justify-center gap-1.5 md:gap-1 min-w-max mx-auto max-w-sm md:max-w-none">
+            {isLoading ? (
+              <div className="flex items-center justify-center px-4 py-2 w-full">
+                <div className="w-4 h-4 border-2 border-foreground border-t-transparent rounded-full animate-spin"></div>
+              </div>
+            ) : (
+              <>
+                <button
+                  onClick={handleCropActionVision}
+                  className="flex-1 md:flex-none justify-center px-3 py-2.5 md:py-1.5 text-xs text-foreground hover:bg-muted rounded-lg md:rounded transition-colors font-medium flex items-center gap-1.5"
+                >
+                  <Sparkles size={16} className="text-blue-500" /> <span className="hidden md:inline">Yapay Zekaya Sor</span>
+                </button>
+                <div className="w-px bg-border my-2 md:my-1 mx-0.5 hidden md:block"></div>
+                <button
+                  onClick={handleCropActionNote}
+                  className="flex-1 md:flex-none justify-center px-3 py-2.5 md:py-1.5 text-xs text-primary-foreground bg-primary hover:opacity-90 rounded-lg md:rounded transition-colors font-bold flex items-center gap-1.5"
+                >
+                  Nota Ekle
+                </button>
+                <button
+                  onClick={() => { setCropPopup(null); setCropStart(null); setCropCurrent(null); }}
+                  className="flex-1 md:flex-none justify-center px-3 py-2.5 md:py-1.5 text-xs text-red-500 hover:bg-red-500/10 rounded-lg md:rounded transition-colors font-bold flex items-center gap-1.5"
+                >
+                  <X size={16} />
+                </button>
+              </>
+            )}
+            
+            <div className="hidden md:block absolute -bottom-1.5 left-1/2 transform -translate-x-1/2 w-3 h-3 bg-background border-b border-r border-border rotate-45"></div>
+          </div>
+        </div>
+      )}
+
       {/* Draggable Result Widget */}
       <AnimatePresence>
         {resultModal?.show && (

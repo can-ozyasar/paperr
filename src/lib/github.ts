@@ -166,3 +166,40 @@ export const fetchPdfsFromGitHub = async (): Promise<{ name: string, download_ur
     return [];
   }
 };
+
+/**
+ * Uploads a base64 image to GitHub notes/assets/ folder
+ * Returns the download_url of the uploaded image
+ */
+export const uploadImageToGitHub = async (base64Data: string, filename: string): Promise<string> => {
+  const creds = getGitHubCredentials();
+  if (!creds) throw new Error("GitHub yetkilendirmesi bulunamadı.");
+
+  const { token, repo } = creds;
+  const safeFilename = encodeURIComponent(filename.replace(/\s+/g, '-'));
+  const apiUrl = `https://api.github.com/repos/${repo}/contents/notes/assets/${safeFilename}`;
+
+  // Remove data:image/png;base64, prefix if exists
+  const base64Content = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
+
+  const putRes = await fetch(apiUrl, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github.v3+json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      message: `Paperr: Görsel eklendi ${filename}`,
+      content: base64Content,
+    }),
+  });
+
+  if (!putRes.ok) {
+    const err = await putRes.json();
+    throw new Error(err.message || "Görsel yüklenemedi");
+  }
+
+  const data = await putRes.json();
+  return data.content.download_url;
+};
