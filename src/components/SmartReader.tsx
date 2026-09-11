@@ -72,10 +72,38 @@ export function SmartReader({
   const [pageNumber, setPageNumber] = useState<number>(1);
   const [scale, setScale] = useState<number>(1.2);
 
-  // Clear highlights when page changes
+  // Persist highlights to localStorage
   useEffect(() => {
-    setHighlights([]);
-  }, [pageNumber]);
+    if (currentDoc) {
+      const saved = localStorage.getItem(`paperr_highlights_${currentDoc.id}_${pageNumber}`);
+      if (saved) {
+        try {
+          setHighlights(JSON.parse(saved));
+        } catch (e) {
+          setHighlights([]);
+        }
+      } else {
+        setHighlights([]);
+      }
+    } else {
+      setHighlights([]);
+    }
+  }, [currentDoc, pageNumber]);
+
+  // Auto-save highlights
+  useEffect(() => {
+    // Only save if there's actually a change to prevent infinite loops from the loader above.
+    // We can rely on the highlights state to represent truth for this page.
+    if (currentDoc) {
+      // Don't override with empty array if we just didn't load yet, but the above effect runs first.
+      if (highlights.length > 0) {
+        localStorage.setItem(`paperr_highlights_${currentDoc.id}_${pageNumber}`, JSON.stringify(highlights));
+      } else {
+        // Just checking if we explicitly cleared it (or it's naturally empty)
+        localStorage.removeItem(`paperr_highlights_${currentDoc.id}_${pageNumber}`);
+      }
+    }
+  }, [highlights, currentDoc, pageNumber]);
 
   // GitHub State
   const [githubPdfs, setGithubPdfs] = useState<{name: string, download_url: string}[]>([]);
@@ -146,8 +174,9 @@ export function SmartReader({
     const file = event.target.files?.[0];
     if (file && file.type === "application/pdf") {
       if (onLoadNewDoc) {
+        const docId = file.name.replace('.pdf', '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
         onLoadNewDoc({
-          id: Math.random().toString(36).substring(7),
+          id: docId,
           name: file.name,
           url: file
         });
@@ -201,8 +230,9 @@ export function SmartReader({
       const file = new File([blob], filename, { type: "application/pdf" });
 
       if (onLoadNewDoc) {
+        const docId = file.name.replace('.pdf', '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
         onLoadNewDoc({
-          id: Math.random().toString(36).substring(7),
+          id: docId,
           name: file.name,
           url: file
         });
@@ -763,9 +793,11 @@ export function SmartReader({
                     key={pdf.name}
                     onClick={() => {
                       if (onLoadNewDoc) {
+                        const decodedName = decodeURIComponent(pdf.name);
+                        const docId = decodedName.replace('.pdf', '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
                         onLoadNewDoc({
-                          id: Math.random().toString(36).substring(7),
-                          name: decodeURIComponent(pdf.name),
+                          id: docId,
+                          name: decodedName,
                           url: pdf.download_url
                         });
                       }

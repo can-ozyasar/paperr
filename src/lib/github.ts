@@ -82,6 +82,42 @@ export const saveNoteToGitHub = async (filename: string, content: string): Promi
 };
 
 /**
+ * Fetches a markdown file from GitHub.
+ * Returns null if not found.
+ */
+export const fetchNoteFromGitHub = async (filename: string): Promise<string | null> => {
+  const creds = getGitHubCredentials();
+  if (!creds) return null;
+
+  const { token, repo } = creds;
+  const safeFilename = filename.endsWith(".md") ? filename : `${filename}.md`;
+  const apiUrl = `https://api.github.com/repos/${repo}/contents/notes/${encodeURIComponent(safeFilename)}`;
+
+  try {
+    const getRes = await fetch(apiUrl, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github.v3+json",
+      },
+    });
+
+    if (getRes.ok) {
+      const data = await getRes.json();
+      const binaryString = atob(data.content.replace(/\s/g, ''));
+      const bytes = new Uint8Array(binaryString.length);
+      for (let i = 0; i < binaryString.length; i++) {
+        bytes[i] = binaryString.charCodeAt(i);
+      }
+      return new TextDecoder().decode(bytes);
+    }
+    return null;
+  } catch (error) {
+    console.error("GitHub Fetch Error:", error);
+    return null;
+  }
+};
+
+/**
  * Uploads a PDF file to GitHub /pdfs/ folder
  */
 export const uploadPdfToGitHub = async (file: File): Promise<boolean> => {

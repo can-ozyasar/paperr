@@ -8,7 +8,7 @@ import {
   Heading1, Heading2, List, ListOrdered, 
   Quote, Code, Link, History, RotateCcw
 } from "lucide-react";
-import { saveNoteToGitHub } from "@/lib/github";
+import { saveNoteToGitHub, fetchNoteFromGitHub } from "@/lib/github";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -29,20 +29,39 @@ export function MarkdownEditor({ docId = "general", docName, onToggleLayout }: {
   const lastSyncedContent = useRef<string>("");
 
   useEffect(() => {
-    // Load note and history based on docId
+    // 1. Initial Local Load
     const saved = localStorage.getItem(`paperr_note_${docId}`);
+    let title = docName ? docName.replace('.pdf', '') : "Makale Notları";
+    const defaultText = `# ${title}\n\nBu makaleden öğrendiklerimi buraya yazacağım...\n`;
+    
     if (saved) {
       setContent(saved);
       lastSyncedContent.current = saved;
     } else {
-      const title = docName ? docName.replace('.pdf', '') : "Makale Notları";
-      const initialText = `# ${title}\n\nBu makaleden öğrendiklerimi buraya yazacağım...\n`;
-      setContent(initialText);
-      lastSyncedContent.current = initialText;
+      setContent(defaultText);
+      lastSyncedContent.current = defaultText;
     }
 
     const savedHistory = localStorage.getItem(`paperr_note_history_${docId}`);
     if (savedHistory) setHistory(JSON.parse(savedHistory));
+
+    // 2. Fetch from GitHub if token exists (so they get it across devices)
+    const fetchCloud = async () => {
+      const token = localStorage.getItem("paperr_gh_token");
+      if (token) {
+        const cloudNote = await fetchNoteFromGitHub(docId);
+        if (cloudNote) {
+          // If local is basically empty or default, or cloud has more text, prefer cloud.
+          if (!saved || saved.trim() === defaultText.trim() || cloudNote.length > (saved?.length || 0)) {
+            setContent(cloudNote);
+            lastSyncedContent.current = cloudNote;
+            localStorage.setItem(`paperr_note_${docId}`, cloudNote);
+          }
+        }
+      }
+    };
+    fetchCloud();
+    
   }, [docId, docName]);
 
   useEffect(() => {
@@ -55,27 +74,17 @@ export function MarkdownEditor({ docId = "general", docName, onToggleLayout }: {
     return () => window.removeEventListener('add-to-note', handleAddToNote);
   }, []);
 
-  // Auto-save current draft (Local + Debounced GitHub)
+  // Auto-save current draft (Local Only)
   useEffect(() => {
     // 1. Hızlı Local Kayıt (500 ms)
     const localTimer = setTimeout(() => {
       localStorage.setItem(`paperr_note_${docId}`, content);
     }, 500);
 
-    // 2. Debounced GitHub Senkronizasyonu (15 saniye klavye eylemsizliğinden sonra)
-    const githubTimer = setTimeout(() => {
-      const token = localStorage.getItem("paperr_gh_token");
-      // Diff Check: Sadece metin gerçekten değiştiyse ve boş değilse kaydet
-      if (token && content.trim() !== "" && content !== lastSyncedContent.current) {
-        handleSave(true);
-      }
-    }, 15000);
-
     return () => {
       clearTimeout(localTimer);
-      clearTimeout(githubTimer);
     };
-  }, [content]);
+  }, [content, docId]);
 
   // Sayfa kapanırken veya yenilenirken son değişiklikleri kurtar
   useEffect(() => {
@@ -301,28 +310,25 @@ export function MarkdownEditor({ docId = "general", docName, onToggleLayout }: {
             Geçmiş
           </button>
           
-          {/* Smart Sync Indicator */}
-          <div className="flex items-center justify-center px-2 mr-1">
+          <motion.button
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.95 }}
+            onClick={() => handleSave(false)}
+            disabled={isSaving}
+            className="flex items-center gap-2 px-4 py-1.5 rounded bg-primary text-primary-foreground hover:opacity-90 text-xs font-semibold transition-colors disabled:opacity-50"
+          >
             {isSaving ? (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="flex items-center gap-1.5 text-primary text-[10px] font-medium"
-              >
-                <span className="relative flex h-3 w-3">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-3 w-3 bg-primary"></span>
-                </span>
-                Senkronize ediliyor...
-              </motion.div>
-            ) : (
-              <span className="text-[10px] text-muted-foreground opacity-50 flex items-center gap-1">
-                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
-                Buluta Yedeklendi
+              <span className="flex items-center gap-2">
+                <span className="w-3 h-3 border-2 border-primary-foreground border-t-transparent rounded-full animate-spin" />
+                Kaydediliyor...
               </span>
+            ) : (
+              <>
+                <Save size={14} />
+                Buluta Kaydet
+              </>
             )}
-          </div>
+          </motion.button>
         </div>
       </div>
 
