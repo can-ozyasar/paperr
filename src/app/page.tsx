@@ -172,7 +172,7 @@ export default function Home() {
           {/* Markdown Editor (Visible only when PDF is loaded) */}
           {hasPdf && (
             <section style={{ width: typeof window !== 'undefined' && window.innerWidth >= 768 ? `calc(${100 - readerWidth}% - 12px)` : '100%' }} className="h-[50vh] md:h-full glass-panel rounded-2xl flex flex-col overflow-hidden shadow-2xl border border-border relative shrink-0 animate-in fade-in slide-in-from-right-4 duration-300">
-              <MarkdownEditor docId={currentDocId || undefined} />
+              <MarkdownEditor docId={currentDocId || undefined} docName={currentDoc?.name} />
             </section>
           )}
         </div>

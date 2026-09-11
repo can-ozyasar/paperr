@@ -18,7 +18,7 @@ type Commit = {
   content: string;
 };
 
-export function MarkdownEditor({ docId = "general" }: { docId?: string }) {
+export function MarkdownEditor({ docId = "general", docName }: { docId?: string, docName?: string }) {
   const [activeTab, setActiveTab] = useState<"edit" | "preview">("edit");
   const [content, setContent] = useState<string>("");
   const [history, setHistory] = useState<Commit[]>([]);
@@ -35,14 +35,15 @@ export function MarkdownEditor({ docId = "general" }: { docId?: string }) {
       setContent(saved);
       lastSyncedContent.current = saved;
     } else {
-      const initialText = `# Makale Notları\n\nBu makaleden öğrendiklerimi buraya yazacağım...\n`;
+      const title = docName ? docName.replace('.pdf', '') : "Makale Notları";
+      const initialText = `# ${title}\n\nBu makaleden öğrendiklerimi buraya yazacağım...\n`;
       setContent(initialText);
       lastSyncedContent.current = initialText;
     }
 
     const savedHistory = localStorage.getItem(`paperr_note_history_${docId}`);
     if (savedHistory) setHistory(JSON.parse(savedHistory));
-  }, [docId]);
+  }, [docId, docName]);
 
   useEffect(() => {
 
@@ -101,8 +102,6 @@ export function MarkdownEditor({ docId = "general" }: { docId?: string }) {
 
     setIsSaving(true);
     try {
-      // Otomatik kayıt ise geçmişi (history) spamlememek için ayrı bir mantık yapabiliriz,
-      // ancak şimdilik standart flow üzerinden ilerliyoruz (son 50 limitli).
       const newCommit: Commit = {
         id: isAutoSave ? "AUTO-" + Math.random().toString(36).substring(7) : Math.random().toString(36).substring(7),
         timestamp: Date.now(),
@@ -113,10 +112,15 @@ export function MarkdownEditor({ docId = "general" }: { docId?: string }) {
       localStorage.setItem(`paperr_note_history_${docId}`, JSON.stringify(newHistory));
 
       // Try GitHub sync if setup
-      const firstLine = content.split('\n')[0];
-      const filename = firstLine.startsWith('# ') 
-        ? firstLine.replace('# ', '').trim().toLowerCase().replace(/\s+/g, '-') 
-        : 'isimsiz-not';
+      let filename = 'isimsiz-not';
+      if (docName) {
+        filename = docName.replace('.pdf', '').trim().toLowerCase().replace(/\s+/g, '-');
+      } else {
+        const firstLine = content.split('\n')[0];
+        filename = firstLine.startsWith('# ') 
+          ? firstLine.replace('# ', '').trim().toLowerCase().replace(/\s+/g, '-') 
+          : 'isimsiz-not';
+      }
         
       await saveNoteToGitHub(filename, content);
       lastSyncedContent.current = content; // Diff check için referansı güncelle
