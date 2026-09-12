@@ -262,6 +262,19 @@ mark.xray-active-highlight {
   padding: 1px 2px;
 }
 
+/* Geometry-based fallback for PDF.js text layers. This sits above the canvas,
+   so X-Ray recommendations remain visible even when the PDF text order makes
+   DOM text matching impossible. */
+.xray-overlay {
+  opacity: 0.78;
+  mix-blend-mode: multiply;
+}
+.xray-overlay-active {
+  opacity: 0.92;
+  mix-blend-mode: multiply;
+  box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.45), 0 0 12px rgba(249, 115, 22, 0.65);
+}
+
 /* ─── Radar / Active Quote Highlight: Green glow + pulse ─── */
 mark.radar-active-highlight {
   background-color: rgba(74, 222, 128, 0.45) !important; /* green-400 */

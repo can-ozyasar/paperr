@@ -57,7 +57,15 @@ export function SmartReader({
     color: string;
     apiResult?: { type: "translation" | "simplification" | "vision", text: string, originalText: string };
   };
+  type XRayOverlay = {
+    id: string;
+    rects: HighlightRect[];
+    backgroundColor: string;
+    borderColor: string;
+    active: boolean;
+  };
   const [highlights, setHighlights] = useState<Highlight[]>([]);
+  const [xRayOverlays, setXRayOverlays] = useState<XRayOverlay[]>([]);
   const [isWidgetMinimized, setIsWidgetMinimized] = useState(false);
 
   // PDF State from props
@@ -167,6 +175,7 @@ export function SmartReader({
     setXRayResults(null);
     setActiveRadarQuote(null);
     setXRayHighlightMode(false);
+    setXRayOverlays([]);
     setIsRadarScanning(false);
     setIsXRayScanning(false);
   }, [currentDoc?.id]);
@@ -556,6 +565,84 @@ export function SmartReader({
       };
 
       const activeXRayResult = xRayResults?.find((result) => result.text === activeRadarQuote);
+      const buildXRayOverlays = () => {
+        if (!xRayHighlightMode || !xRayResults || !docRef.current) {
+          setXRayOverlays([]);
+          return;
+        }
+
+        const docRect = docRef.current.getBoundingClientRect();
+        const spans = Array.from(textLayer.querySelectorAll("span")).filter((span) => span.textContent?.trim() && !span.classList.contains("endOfContent"));
+        const normalizeToken = (value: string) => value.toLocaleLowerCase("en-US").replace(/[^\p{L}\p{N}]/gu, "");
+        const layerTokens = spans.flatMap((span, spanIndex) => (span.textContent || "").split(/\s+/).map(normalizeToken).filter(Boolean).map((token) => ({ token, spanIndex })));
+        const palette = [
+          { backgroundColor: "rgba(249, 115, 22, 0.48)", borderColor: "rgba(194, 65, 12, 0.95)" },
+          { backgroundColor: "rgba(234, 179, 8, 0.48)", borderColor: "rgba(161, 98, 7, 0.95)" },
+          { backgroundColor: "rgba(236, 72, 153, 0.42)", borderColor: "rgba(190, 24, 93, 0.95)" },
+          { backgroundColor: "rgba(139, 92, 246, 0.42)", borderColor: "rgba(109, 40, 217, 0.95)" },
+        ];
+
+        const overlays = xRayResults.flatMap((result, resultIndex): XRayOverlay[] => {
+          if (result.pageNumber !== pageNumber) return [];
+          const excerptTokens = result.text.split(/\s+/).map(normalizeToken).filter(Boolean);
+          if (!excerptTokens.length || !layerTokens.length) return [];
+
+          // Prefer the start of the selected paragraph, but tolerate PDF.js
+          // joining/hyphenating a few tokens differently. The best matching
+          // sequence is then painted from the real on-screen text spans.
+          let bestStart = -1;
+          let bestScore = 0;
+          let bestOffset = 0;
+          const anchorLimit = Math.min(excerptTokens.length, 14);
+          for (let offset = 0; offset < anchorLimit; offset++) {
+            for (let start = 0; start < layerTokens.length; start++) {
+              if (layerTokens[start].token !== excerptTokens[offset]) continue;
+              let score = 0;
+              const comparisonLength = Math.min(48, excerptTokens.length - offset, layerTokens.length - start);
+              for (let step = 0; step < comparisonLength; step++) {
+                if (layerTokens[start + step].token === excerptTokens[offset + step]) score++;
+              }
+              if (score > bestScore) {
+                bestStart = start;
+                bestScore = score;
+                bestOffset = offset;
+              }
+            }
+          }
+          // At least three consecutive-ish terms are required, preventing a
+          // generic word such as "the" from painting an unrelated passage.
+          if (bestStart < 0 || bestScore < Math.min(3, excerptTokens.length)) return [];
+
+          const visualStart = Math.max(0, bestStart - bestOffset);
+          const endToken = Math.min(layerTokens.length - 1, visualStart + excerptTokens.length - 1);
+          const spanIndexes = [...new Set(layerTokens.slice(visualStart, endToken + 1).map((item) => item.spanIndex))];
+          const rects: HighlightRect[] = [];
+          for (const spanIndex of spanIndexes) {
+            const rect = spans[spanIndex].getBoundingClientRect();
+            if (!rect.width || !rect.height) continue;
+            const previous = rects[rects.length - 1];
+            const top = rect.top - docRect.top;
+            const left = rect.left - docRect.left;
+            if (previous && Math.abs(previous.top - top) < 3 && left - (previous.left + previous.width) < 14) {
+              previous.width = Math.max(previous.width, left + rect.width - previous.left);
+              previous.height = Math.max(previous.height, rect.height);
+            } else {
+              rects.push({ top, left, width: rect.width, height: rect.height });
+            }
+          }
+          if (!rects.length) return [];
+          const color = palette[resultIndex % palette.length];
+          return [{
+            id: `${result.pageNumber}-${resultIndex}`,
+            rects,
+            ...color,
+            active: result.text === activeRadarQuote,
+          }];
+        });
+        setXRayOverlays(overlays);
+      };
+
+      buildXRayOverlays();
       // X-Ray always uses the source paragraph itself. `exactly` is crucial:
       // the prior partial matching could begin at an unrelated word and make a
       // recommendation look nonsensical.
@@ -1062,6 +1149,20 @@ export function SmartReader({
                       />
                     ));
                   })}
+                  {xRayOverlays.map((overlay) => overlay.rects.map((rect, index) => (
+                    <div
+                      key={`${overlay.id}-${index}`}
+                      className={`absolute pointer-events-none rounded-sm ${overlay.active ? "xray-overlay-active" : "xray-overlay"}`}
+                      style={{
+                        top: rect.top,
+                        left: rect.left,
+                        width: rect.width,
+                        height: rect.height,
+                        backgroundColor: overlay.backgroundColor,
+                        borderBottom: `2px solid ${overlay.borderColor}`,
+                      }}
+                    />
+                  ))) }
                 </div>
 
                 {/* CROP BOX PREVIEW */}
