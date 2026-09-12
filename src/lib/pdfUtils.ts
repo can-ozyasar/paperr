@@ -14,10 +14,28 @@ export async function extractPdfText(urlOrData: string | ArrayBuffer): Promise<{
     for (let i = 1; i <= numPages; i++) {
       const page = await pdfDocument.getPage(i);
       const textContent = await page.getTextContent();
-      const textItems = textContent.items.map((item: any) => item.str).join(' ');
-      
-      // Clean up multiple spaces and weird formatting
-      const cleanText = textItems.replace(/\s+/g, ' ').trim();
+      const items = textContent.items.filter((item: any) => typeof item.str === "string" && item.str.trim());
+
+      // Keep line breaks when pdf.js exposes coordinates. Besides making section
+      // headings detectable, this prevents words from separate columns merging
+      // into a single misleading sentence. The visible text remains unchanged.
+      const lines: { y: number; x: number; parts: { x: number; text: string }[] }[] = [];
+      for (const item of items as any[]) {
+        const x = Number(item.transform?.[4]) || 0;
+        const y = Number(item.transform?.[5]) || 0;
+        const existing = lines.find((line) => Math.abs(line.y - y) < 2.5);
+        if (existing) {
+          existing.parts.push({ x, text: item.str });
+        } else {
+          lines.push({ y, x, parts: [{ x, text: item.str }] });
+        }
+      }
+      const cleanText = lines
+        .sort((a, b) => b.y - a.y || a.x - b.x)
+        .map((line) => line.parts.sort((a, b) => a.x - b.x).map((part) => part.text).join(" ").replace(/\s+/g, " ").trim())
+        .filter(Boolean)
+        .join("\n");
+      if (!cleanText) throw new Error("PDF'de seçilebilir metin bulunamadı.");
       extractedText.push({ pageNumber: i, text: cleanText });
     }
 

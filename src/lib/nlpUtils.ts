@@ -1,382 +1,153 @@
 export type PdfPage = { pageNumber: number; text: string };
-export type TextChunk = {
-  pageNumber: number;
-  text: string;
-  score?: number;
-  title?: string;
-  section?: string;
+export type TextChunk = { pageNumber: number; text: string; score?: number; title?: string; section?: SectionLabel };
+
+type SectionLabel = "abstract" | "introduction" | "related_work" | "background" | "method" | "experiments" | "results" | "discussion" | "conclusion" | "unknown";
+type PhraseCategory = "motivation" | "contribution" | "method" | "experiment" | "result" | "conclusion";
+
+const STOP = new Set(["the", "and", "a", "to", "of", "in", "is", "that", "it", "with", "as", "for", "on", "this", "by", "an", "we", "be", "are", "from", "which", "or", "can", "at", "was", "were", "has", "have", "been", "not", "but", "its", "our", "they", "their", "more", "also", "such", "than", "will", "into", "used", "using", "each", "these", "those", "about", "would", "other", "may", "between", "when", "over", "most", "only", "where", "how", "some", "all", "do", "does", "did", "then", "so", "no", "if", "there"]);
+const tokenize = (text: string): string[] => text.toLocaleLowerCase("en-US").replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((word) => word.length > 2 && !STOP.has(word));
+const normalizeWhitespace = (text: string) => text.replace(/\s+/g, " ").trim();
+
+const SECTION_PATTERNS: { label: SectionLabel; re: RegExp }[] = [
+  { label: "abstract", re: /^(?:\d+[.)]?\s*)?abstract\.?$/i },
+  { label: "introduction", re: /^(?:\d+[.)]?\s*)?introduction\.?$/i },
+  { label: "related_work", re: /^(?:\d+[.)]?\s*)?(?:related|prior) work|literature review$/i },
+  { label: "background", re: /^(?:\d+[.)]?\s*)?(?:background|preliminaries|problem formulation)\.?$/i },
+  { label: "method", re: /^(?:\d+(?:\.\d+)*[.)]?\s*)?(?:method(?:ology)?|approach|proposed method|model|framework|architecture)\.?$/i },
+  { label: "experiments", re: /^(?:\d+(?:\.\d+)*[.)]?\s*)?(?:experiments?|experimental setup|evaluation|implementation details|datasets?)\.?$/i },
+  { label: "results", re: /^(?:\d+(?:\.\d+)*[.)]?\s*)?(?:results?|findings|ablation(?: study)?)\.?$/i },
+  { label: "discussion", re: /^(?:\d+(?:\.\d+)*[.)]?\s*)?(?:discussion|analysis|limitations?)\.?$/i },
+  { label: "conclusion", re: /^(?:\d+(?:\.\d+)*[.)]?\s*)?(?:conclusions?|concluding remarks|future work)\.?$/i },
+];
+const sectionForHeading = (line: string): SectionLabel | null => {
+  const compact = normalizeWhitespace(line);
+  return compact.length > 90 ? null : SECTION_PATTERNS.find(({ re }) => re.test(compact))?.label ?? null;
 };
+const splitSentences = (text: string): string[] => (normalizeWhitespace(text).match(/[^.!?]+(?:[.!?]+|$)/g) || [text]).map(normalizeWhitespace).filter(Boolean);
 
-// ─── Stopwords (English) ─────────────────────────────────────────────
-const STOP = new Set([
-  "the","and","a","to","of","in","is","that","it","with","as","for","on",
-  "this","by","an","we","be","are","from","which","or","can","at","was",
-  "were","has","have","been","not","but","its","our","they","their","more",
-  "also","such","than","will","into","used","using","each","these","those",
-  "about","would","other","may","between","when","over","most","only","been",
-  "where","how","some","all","do","does","did","then","so","no","if","there",
-]);
-
-// ─── Tokenizer ───────────────────────────────────────────────────────
-const tokenize = (text: string): string[] =>
-  text
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, "")
-    .split(/\s+/)
-    .filter((w) => w.length > 2 && !STOP.has(w));
-
-// ─── Chunking (sliding-window sentences, ~80 words per chunk) ────────
+/** Builds short, exact excerpts. The output is never invented, so it can also be highlighted in the PDF. */
 const chunkText = (pages: PdfPage[]): TextChunk[] => {
   const chunks: TextChunk[] = [];
-  pages.forEach((page) => {
-    const sentences = page.text.match(/[^.!?]+[.!?]+/g) || [page.text];
-    let buf = "";
-    let wc = 0;
-    sentences.forEach((s) => {
-      const words = s.trim().split(/\s+/).length;
-      if (wc + words > 80) {
-        if (buf.trim().length > 30) chunks.push({ pageNumber: page.pageNumber, text: buf.trim() });
-        buf = s + " ";
-        wc = words;
-      } else {
-        buf += s + " ";
-        wc += words;
-      }
-    });
-    if (buf.trim().length > 30) chunks.push({ pageNumber: page.pageNumber, text: buf.trim() });
-  });
+  for (const page of pages) {
+    const text = page.text.trim();
+    if (!text) continue;
+    const lines = text.includes("\n") ? text.split(/\n+/) : [text];
+    let section: SectionLabel = page.pageNumber === 1 ? "abstract" : "unknown";
+    let buffer: string[] = [];
+    let words = 0;
+    const push = () => {
+      const excerpt = normalizeWhitespace(buffer.join(" "));
+      if (excerpt.length >= 40) chunks.push({ pageNumber: page.pageNumber, text: excerpt, section });
+      buffer = []; words = 0;
+    };
+    const addSentence = (sentence: string) => {
+      const count = sentence.split(/\s+/).length;
+      if (words > 0 && words + count > 85) push();
+      buffer.push(sentence); words += count;
+      if (words >= 55) push();
+    };
+    for (const rawLine of lines) {
+      const line = normalizeWhitespace(rawLine);
+      if (!line) continue;
+      const nextSection = sectionForHeading(line);
+      if (nextSection) { push(); section = nextSection; continue; }
+      splitSentences(line).forEach(addSentence);
+    }
+    push();
+  }
   return chunks;
 };
 
-// ═══════════════════════════════════════════════════════════════════════
-//  SECTION DETECTION  — regex-based academic section labeling
-// ═══════════════════════════════════════════════════════════════════════
-type SectionLabel =
-  | "abstract"
-  | "introduction"
-  | "related_work"
-  | "background"
-  | "method"
-  | "experiments"
-  | "results"
-  | "discussion"
-  | "conclusion"
-  | "unknown";
-
-const SECTION_PATTERNS: { label: SectionLabel; re: RegExp }[] = [
-  { label: "abstract",      re: /\babstract\b/i },
-  { label: "introduction",  re: /\b(introduction|1\.\s*introduction)\b/i },
-  { label: "related_work",  re: /\b(related\s*work|literature\s*review|prior\s*work|background\s*and\s*related)\b/i },
-  { label: "background",    re: /\b(background|preliminaries|problem\s*(statement|formulation|definition))\b/i },
-  { label: "method",        re: /\b(method(ology|s)?|proposed\s*(method|approach|framework|model|system)|our\s*approach|architecture|framework|model\s*design|algorithm)\b/i },
-  { label: "experiments",   re: /\b(experiment(s|al)?|evaluation|empirical|setup|implementation\s*details|training\s*details)\b/i },
-  { label: "results",       re: /\b(result(s)?|findings|performance|comparison|ablation)\b/i },
-  { label: "discussion",    re: /\b(discussion|analysis|limitations|future\s*work)\b/i },
-  { label: "conclusion",    re: /\b(conclusion(s)?|summary|concluding\s*remarks)\b/i },
-];
-
-/** Assign a section label to each chunk by scanning headings in the text. */
-const detectSections = (chunks: TextChunk[], pages: PdfPage[]): void => {
-  // Build a page-to-section map by scanning full page text for heading-like lines
-  const pageSections: Record<number, SectionLabel> = {};
-  let lastSection: SectionLabel = "abstract"; // first pages default
-
-  pages.forEach((page) => {
-    // Look for lines that look like section headings (short lines, sometimes numbered)
-    const lines = page.text.split("\n");
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (trimmed.length < 80) {
-        // short line → possible heading
-        for (const sp of SECTION_PATTERNS) {
-          if (sp.re.test(trimmed)) {
-            lastSection = sp.label;
-            break;
-          }
-        }
-      }
-    }
-    pageSections[page.pageNumber] = lastSection;
-  });
-
-  chunks.forEach((c) => {
-    c.section = pageSections[c.pageNumber] || "unknown";
-  });
-};
-
-// ═══════════════════════════════════════════════════════════════════════
-//  80+ ACADEMIC PHRASE DICTIONARY
-// ═══════════════════════════════════════════════════════════════════════
-type PhraseCategory = "motivation" | "contribution" | "method" | "experiment" | "result" | "conclusion";
-
 const ACADEMIC_PHRASES: Record<PhraseCategory, string[]> = {
-  motivation: [
-    // Problem / Gap
-    "the main challenge", "a critical gap", "remains unclear", "remains a challenge",
-    "has not been fully explored", "has received little attention", "surprisingly little",
-    "despite its importance", "to address this issue", "to bridge this gap",
-    "the need for", "a major limitation", "poses significant challenges",
-    "however, existing", "the objective of this", "motivation behind",
-    "an open problem", "is still lacking", "there is a growing need",
-    "current approaches suffer from", "a fundamental question",
-    "the key bottleneck", "hinders the performance", "existing methods fail to",
-    "limitations of prior", "suffers from", "lack of",
-  ],
-  contribution: [
-    // Ownership / Novelty
-    "in this paper, we propose", "our main contributions are", "we introduce a novel",
-    "we present a", "to this end, we", "we propose a", "our approach",
-    "the core contribution", "the key insight is", "we demonstrate that",
-    "our results indicate", "the novelty lies in", "unlike prior work",
-    "we are the first to", "we make the following contributions",
-    "distinguishes our work", "a new paradigm", "the main advantage of",
-    "we design a", "we develop a", "our framework", "our model",
-    "this work introduces", "we put forward", "a principled approach",
-  ],
-  method: [
-    // Architecture / Formulation
-    "is composed of", "the overall architecture", "we employ", "can be defined as",
-    "the proposed method", "we utilize", "is formulated as", "algorithmic framework",
-    "the pipeline consists of", "given an input", "we first compute",
-    "is trained with", "the loss function", "objective function",
-    "we optimize", "forward pass", "the key component", "module consists of",
-    "attention mechanism", "encoder-decoder", "feature extraction",
-    "we incorporate", "inspired by", "is parameterized by",
-  ],
-  experiment: [
-    // Data / Setup
-    "dataset used in", "experimental setup", "implementation details",
-    "we evaluate our", "metrics used", "baseline models", "data collection",
-    "training parameters", "we train on", "hyperparameter", "learning rate",
-    "batch size", "we compare with", "benchmark datasets", "we conduct experiments",
-    "held-out test set", "cross-validation", "split into training",
-    "we report results on", "evaluated on", "we follow the protocol",
-  ],
-  result: [
-    // Performance / Findings
-    "results show that", "outperforms the state-of-the-art", "we achieve",
-    "experimental results demonstrate", "it is evident that", "superior performance",
-    "compared to the baselines", "our findings suggest", "consistently outperforms",
-    "statistically significant", "ablation study", "confirms the hypothesis",
-    "achieves a new state-of-the-art", "improvements over", "gains of",
-    "notable improvement", "reduces the error", "boosts the performance",
-    "significantly better", "surpasses all", "on par with",
-    "competitive results", "robust performance", "generalizes well",
-  ],
-  conclusion: [
-    "in conclusion", "we have presented", "future work includes",
-    "we have shown that", "this paper presented", "to summarize",
-    "we plan to extend", "promising directions", "remaining challenges",
-    "opens new avenues", "we envision", "we believe that",
-  ],
+  motivation: ["main challenge", "critical gap", "remains unclear", "remains a challenge", "has not been fully explored", "little attention", "despite its", "to address this", "major limitation", "open problem", "still lacking", "current approaches", "research question"],
+  contribution: ["in this paper, we", "our main contributions", "we introduce", "we present", "we propose", "our approach", "key insight", "we demonstrate", "novel", "we develop", "this work introduces"],
+  method: ["proposed method", "our method", "our approach", "framework", "architecture", "algorithm", "pipeline", "objective function", "loss function", "we optimize", "we employ", "is trained"],
+  experiment: ["dataset", "experimental setup", "implementation details", "we evaluate", "metrics", "baseline", "data collection", "hyperparameter", "learning rate", "benchmark", "cross-validation", "test set"],
+  result: ["results show", "outperforms", "we achieve", "experimental results", "performance", "compared to", "significant", "ablation", "improvement", "reduces", "accuracy", "findings suggest"],
+  conclusion: ["in conclusion", "we have presented", "future work", "we have shown", "to summarize", "limitations", "remaining challenges", "future research"],
+};
+const sectionToCategory: Record<SectionLabel, PhraseCategory> = { abstract: "contribution", introduction: "motivation", related_work: "motivation", background: "motivation", method: "method", experiments: "experiment", results: "result", discussion: "conclusion", conclusion: "conclusion", unknown: "motivation" };
+const labels: Record<PhraseCategory, string> = { motivation: "Temel Problem / Motivasyon", contribution: "Önerilen Çözüm / Ana Katkı", method: "Metodoloji / Mimari", experiment: "Deney / Veri Seti", result: "Sonuçlar / Performans", conclusion: "Sonuç / Sınırlılıklar" };
+const categoryForChunk = (chunk: TextChunk): PhraseCategory => {
+  const lower = chunk.text.toLowerCase();
+  let best: PhraseCategory | null = null; let bestCount = 0;
+  for (const [category, phrases] of Object.entries(ACADEMIC_PHRASES) as [PhraseCategory, string[]][]) {
+    const count = phrases.reduce((total, phrase) => total + (lower.includes(phrase) ? 1 : 0), 0);
+    if (count > bestCount) { best = category; bestCount = count; }
+  }
+  return best ?? sectionToCategory[chunk.section ?? "unknown"];
+};
+const citationPenalty = (text: string) => Math.min((text.match(/\[(?:\d+[\s,;–-]*)+\]|\bet al\.?,?|\([A-Z][A-Za-z-]+(?:\s+and\s+[A-Z][A-Za-z-]+)?,?\s*\d{4}[a-z]?\)/g) || []).length * 0.08, 0.32);
+const textOverlap = (a: string, b: string) => {
+  const left = new Set(tokenize(a)); const right = new Set(tokenize(b));
+  if (!left.size || !right.size) return 0;
+  let shared = 0; for (const term of left) if (right.has(term)) shared++;
+  return shared / Math.min(left.size, right.size);
 };
 
-// Flat list of all phrases for quick iteration
-const ALL_PHRASES = Object.values(ACADEMIC_PHRASES).flat();
-
-// ═══════════════════════════════════════════════════════════════════════
-//  LOCAL X-RAY  (Comprehensive Multi-Signal Scoring)
-// ═══════════════════════════════════════════════════════════════════════
+/** A diverse, ordered reading route made only of original PDF text. */
 export const localXRay = (pages: PdfPage[]): TextChunk[] => {
   const chunks = chunkText(pages);
-  if (chunks.length === 0) return [];
-
-  // 0. Section detection
-  detectSections(chunks, pages);
-
-  // 1. Dynamic Topic Extraction (top bigrams + trigrams)
-  const allTokens = chunks.flatMap((c) => tokenize(c.text));
-  const ngramFreq: Record<string, number> = {};
-  for (let i = 0; i < allTokens.length - 1; i++) {
-    const bg = `${allTokens[i]} ${allTokens[i + 1]}`;
-    ngramFreq[bg] = (ngramFreq[bg] || 0) + 1;
-    if (i < allTokens.length - 2) {
-      const tg = `${allTokens[i]} ${allTokens[i + 1]} ${allTokens[i + 2]}`;
-      ngramFreq[tg] = (ngramFreq[tg] || 0) + 1;
-    }
-  }
-  const topNgrams = Object.entries(ngramFreq)
-    .filter(([, count]) => count >= 3) // must appear at least 3 times
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 10)
-    .map(([gram]) => gram);
-
-  const totalPages = pages.length;
-
-  // 2. Score every chunk with 6 signals
-  chunks.forEach((chunk) => {
-    const lower = chunk.text.toLowerCase();
-
-    // ── Signal 1: Phrase Score (weight 0.30) ──
-    let phraseHits = 0;
-    ALL_PHRASES.forEach((phrase) => {
-      if (lower.includes(phrase)) phraseHits++;
-    });
-    const phraseScore = Math.min(phraseHits / 3, 1.0); // normalize: 3+ hits = 1.0
-
-    // ── Signal 2: Section Score (weight 0.20) ──
-    const sectionScoreMap: Record<string, number> = {
-      abstract: 1.0,
-      introduction: 0.9,
-      conclusion: 0.95,
-      method: 0.7,
-      results: 0.85,
-      experiments: 0.6,
-      discussion: 0.5,
-      background: 0.3,
-      related_work: 0.1,
-      unknown: 0.4,
-    };
-    const sectionScore = sectionScoreMap[chunk.section || "unknown"] || 0.4;
-
-    // ── Signal 3: Topic Score (weight 0.15) ──
-    let topicHits = 0;
-    topNgrams.forEach((ng) => {
-      if (lower.includes(ng)) topicHits++;
-    });
-    const topicScore = Math.min(topicHits / 3, 1.0);
-
-    // ── Signal 4: Ownership Score (weight 0.15) ──
-    const ownershipMatches = (lower.match(/\b(we |our |this paper |this work |the proposed )/g) || []).length;
-    const citationMatches = (chunk.text.match(/et al\.|(\[\d+([-–,]\s*\d+)*\])|(\(\w+,?\s*\d{4}\))/g) || []).length;
-    // ownership ratio: positive means author's own work, negative means literature
-    const ownershipScore = Math.max(0, Math.min(1.0, (ownershipMatches - citationMatches * 0.8) / 3 + 0.5));
-
-    // ── Signal 5: Density Score (weight 0.10) ──
-    // How information-dense is this chunk? Count numbers, technical terms, equations
-    const numbersCount = (chunk.text.match(/\d+\.?\d*/g) || []).length;
-    const capsWords = (chunk.text.match(/\b[A-Z]{2,}\b/g) || []).length; // acronyms
-    const wordCount = chunk.text.split(/\s+/).length;
-    const densityScore = Math.min((numbersCount * 0.3 + capsWords * 0.5) / Math.max(wordCount / 10, 1), 1.0);
-
-    // ── Signal 6: Position Score (weight 0.10) ──
-    // First 15% and last 15% of pages get bonus
-    const pageRatio = chunk.pageNumber / Math.max(totalPages, 1);
-    const positionScore = pageRatio <= 0.15 || pageRatio >= 0.85 ? 1.0 : pageRatio <= 0.3 || pageRatio >= 0.7 ? 0.6 : 0.3;
-
-    // ── Weighted combination ──
-    chunk.score =
-      phraseScore   * 0.30 +
-      sectionScore  * 0.20 +
-      topicScore    * 0.15 +
-      ownershipScore * 0.15 +
-      densityScore  * 0.10 +
-      positionScore * 0.10;
+  if (!chunks.length) return [];
+  const totalPages = Math.max(pages.length, 1);
+  const scored = chunks.map((chunk) => {
+    const lower = chunk.text.toLowerCase(); const category = categoryForChunk(chunk);
+    const phraseHits = Object.values(ACADEMIC_PHRASES).flat().reduce((total, phrase) => total + (lower.includes(phrase) ? 1 : 0), 0);
+    const ownWorkHits = (lower.match(/\b(?:we|our|this paper|this work|the proposed)\b/g) || []).length;
+    const numericEvidence = (chunk.text.match(/\b\d+(?:\.\d+)?(?:%|x|×)?\b/g) || []).length;
+    const sectionBonus: Record<SectionLabel, number> = { abstract: 0.38, introduction: 0.20, related_work: -0.08, background: 0.03, method: 0.18, experiments: 0.12, results: 0.24, discussion: 0.10, conclusion: 0.26, unknown: 0 };
+    const edge = chunk.pageNumber / totalPages;
+    const score = 0.18 + Math.min(phraseHits, 4) * 0.10 + Math.min(ownWorkHits, 3) * 0.06 + Math.min(numericEvidence, 4) * 0.025 + sectionBonus[chunk.section ?? "unknown"] + (edge <= 0.12 || edge >= 0.88 ? 0.08 : 0) - citationPenalty(chunk.text);
+    return { ...chunk, title: labels[category], score: Math.max(0.01, score), category };
   });
-
-  // 3. Dynamic result count based on paper length
-  const resultCount = Math.min(Math.max(Math.floor(totalPages * 0.4), 5), 12);
-
-  // 4. Sort by score descending, then apply diversity filter (max 2 per page)
-  const sorted = chunks
-    .filter((c) => (c.score || 0) > 0.15) // minimum quality threshold
-    .sort((a, b) => (b.score || 0) - (a.score || 0));
-
-  const selected: TextChunk[] = [];
-  const pageCount: Record<number, number> = {};
-
-  for (const chunk of sorted) {
-    if (selected.length >= resultCount) break;
-    const pc = pageCount[chunk.pageNumber] || 0;
-    if (pc >= 2) continue; // max 2 chunks from same page
-    pageCount[chunk.pageNumber] = pc + 1;
-
-    // Assign a human-readable Turkish label based on highest phrase category match
-    chunk.title = assignLabel(chunk);
-    selected.push(chunk);
+  const requestedCount = Math.min(Math.max(5, Math.ceil(totalPages / 3)), 8, scored.length);
+  const selected: (TextChunk & { category: PhraseCategory })[] = []; const usedByPage = new Map<number, number>();
+  for (const category of ["motivation", "contribution", "method", "experiment", "result", "conclusion"] as PhraseCategory[]) {
+    const candidate = scored.filter((item) => item.category === category && (usedByPage.get(item.pageNumber) ?? 0) < 2 && !selected.some((chosen) => textOverlap(chosen.text, item.text) > 0.72)).sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0];
+    if (candidate && selected.length < requestedCount) { selected.push(candidate); usedByPage.set(candidate.pageNumber, (usedByPage.get(candidate.pageNumber) ?? 0) + 1); }
   }
-
-  // 5. Sort final results by page number for logical reading order
-  return selected.sort((a, b) => a.pageNumber - b.pageNumber);
+  for (const candidate of [...scored].sort((a, b) => (b.score ?? 0) - (a.score ?? 0))) {
+    if (selected.length >= requestedCount) break;
+    if ((usedByPage.get(candidate.pageNumber) ?? 0) >= 2 || selected.some((chosen) => textOverlap(chosen.text, candidate.text) > 0.72)) continue;
+    selected.push(candidate); usedByPage.set(candidate.pageNumber, (usedByPage.get(candidate.pageNumber) ?? 0) + 1);
+  }
+  return selected.sort((a, b) => a.pageNumber - b.pageNumber || (b.score ?? 0) - (a.score ?? 0));
 };
 
-/** Assign a Turkish label based on which phrase category the chunk matches best. */
-const assignLabel = (chunk: TextChunk): string => {
-  const lower = chunk.text.toLowerCase();
-  let bestCat: PhraseCategory = "motivation";
-  let bestCount = 0;
-
-  (Object.entries(ACADEMIC_PHRASES) as [PhraseCategory, string[]][]).forEach(([cat, phrases]) => {
-    let count = 0;
-    phrases.forEach((p) => { if (lower.includes(p)) count++; });
-    if (count > bestCount) { bestCount = count; bestCat = cat; }
-  });
-
-  // Section-based fallback if no phrases matched
-  if (bestCount === 0 && chunk.section) {
-    const sectionToCategory: Record<string, PhraseCategory> = {
-      abstract: "motivation", introduction: "motivation", related_work: "motivation",
-      background: "motivation", method: "method", experiments: "experiment",
-      results: "result", discussion: "conclusion", conclusion: "conclusion",
-    };
-    bestCat = sectionToCategory[chunk.section] || "motivation";
-  }
-
-  const labels: Record<PhraseCategory, string> = {
-    motivation:   "Temel Problem / Motivasyon",
-    contribution: "Önerilen Çözüm / Katkı",
-    method:       "Metodoloji / Mimari",
-    experiment:   "Deney / Veri Seti",
-    result:       "Sonuçlar / Performans",
-    conclusion:   "Sonuç / Gelecek Çalışma",
-  };
-  return labels[bestCat];
+const QUERY_EXPANSIONS: Record<string, string[]> = {
+  "ana katkı": ["main contribution", "contributions", "we propose", "we introduce", "novelty"], "katkı": ["contribution", "contributions", "we propose", "we introduce"],
+  "metodoloji": ["method", "methodology", "approach", "framework", "architecture", "algorithm"], "yöntem": ["method", "methodology", "approach", "framework", "algorithm"],
+  "veri seti": ["dataset", "data set", "data collection", "benchmark"], "dataset": ["dataset", "data set", "data collection", "benchmark"],
+  "sonuç": ["results", "findings", "performance", "outperforms", "accuracy"], "bulgu": ["results", "findings", "performance"],
+  "sınırlılık": ["limitation", "limitations", "challenge", "future work"], "problem": ["problem", "challenge", "gap", "motivation", "limitation"], "deney": ["experiment", "evaluation", "experimental setup", "baseline", "metrics"],
 };
+const expandQuery = (query: string) => [...tokenize(query), ...Object.entries(QUERY_EXPANSIONS).filter(([turkish]) => query.toLocaleLowerCase("tr-TR").includes(turkish)).flatMap(([, terms]) => terms.flatMap(tokenize))];
 
-// ═══════════════════════════════════════════════════════════════════════
-//  LOCAL RADAR SEARCH (TF-IDF with Bigram Support)
-// ═══════════════════════════════════════════════════════════════════════
+/** Local BM25-style search. An absent query returns no result instead of unrelated pages. */
 export const localRadarSearch = (query: string, pages: PdfPage[]): TextChunk[] => {
-  const chunks = chunkText(pages);
-  const qTokens = tokenize(query);
-  if (qTokens.length === 0) return chunks.slice(0, 5);
-
-  // Build bigrams from query
-  const qBigrams: string[] = [];
-  for (let i = 0; i < qTokens.length - 1; i++) {
-    qBigrams.push(`${qTokens[i]} ${qTokens[i + 1]}`);
-  }
-
-  // Calculate Document Frequency for unigrams and bigrams
-  const df: Record<string, number> = {};
-  const chunkTokenData = chunks.map((c) => {
-    const tokens = tokenize(c.text);
-    const bigrams: string[] = [];
-    for (let i = 0; i < tokens.length - 1; i++) {
-      bigrams.push(`${tokens[i]} ${tokens[i + 1]}`);
+  const chunks = chunkText(pages); const directTerms = tokenize(query); const queryTerms = [...new Set(expandQuery(query))];
+  if (!chunks.length || !queryTerms.length) return [];
+  const documents = chunks.map((chunk) => tokenize(chunk.text)); const df = new Map<string, number>();
+  documents.forEach((tokens) => new Set(tokens).forEach((term) => df.set(term, (df.get(term) ?? 0) + 1)));
+  const averageLength = documents.reduce((sum, tokens) => sum + tokens.length, 0) / documents.length || 1;
+  const results = chunks.map((chunk, index) => {
+    const tokens = documents[index]; const frequencies = new Map<string, number>(); tokens.forEach((term) => frequencies.set(term, (frequencies.get(term) ?? 0) + 1));
+    let score = 0; let matchedTerms = 0;
+    for (const term of queryTerms) {
+      const frequency = frequencies.get(term) ?? 0; if (!frequency) continue;
+      matchedTerms++; const docFrequency = df.get(term) ?? 0; const idf = Math.log(1 + (documents.length - docFrequency + 0.5) / (docFrequency + 0.5));
+      score += idf * (frequency * 2.2) / (frequency + 1.2 * (0.25 + 0.75 * tokens.length / averageLength));
     }
-    const unique = new Set([...tokens, ...bigrams]);
-    unique.forEach((t) => { df[t] = (df[t] || 0) + 1; });
-    return { tokens, bigrams };
+    const exactQuery = normalizeWhitespace(query.toLowerCase());
+    if (exactQuery.length >= 5 && normalizeWhitespace(chunk.text.toLowerCase()).includes(exactQuery)) score += 2.5;
+    score -= citationPenalty(chunk.text) * 0.5;
+    return { ...chunk, score, matchedTerms };
   });
-
-  const N = chunks.length;
-
-  // Score each chunk
-  chunks.forEach((chunk, i) => {
-    const { tokens, bigrams } = chunkTokenData[i];
-    let score = 0;
-
-    // Unigram TF-IDF
-    qTokens.forEach((qt) => {
-      const tf = tokens.filter((t) => t === qt).length;
-      if (tf > 0) {
-        const idf = Math.log(N / (df[qt] || 1));
-        score += tf * idf;
-      }
-    });
-
-    // Bigram TF-IDF (weighted 1.5x because phrase match is stronger)
-    qBigrams.forEach((qb) => {
-      const tf = bigrams.filter((b) => b === qb).length;
-      if (tf > 0) {
-        const idf = Math.log(N / (df[qb] || 1));
-        score += tf * idf * 1.5;
-      }
-    });
-
-    chunk.score = score;
-  });
-
-  return chunks.sort((a, b) => (b.score || 0) - (a.score || 0)).slice(0, 7);
+  // Turkish intent expansion adds several English alternatives; requiring all of
+  // them would wrongly hide a page that contains just the precise term “dataset”.
+  const minimumMatches = directTerms.length > 3 && directTerms.length === queryTerms.length ? 2 : 1;
+  return results.filter((item) => item.matchedTerms >= minimumMatches && (item.score ?? 0) > 0.15).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).reduce<TextChunk[]>((selected, item) => {
+    if (selected.length >= 5 || selected.some((chosen) => textOverlap(chosen.text, item.text) > 0.75)) return selected;
+    selected.push(item); return selected;
+  }, []);
 };

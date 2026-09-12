@@ -48,13 +48,16 @@ export default function Home() {
     const savedCurrent = localStorage.getItem("paperr_current_doc_id");
     if (savedDocs) {
       try {
-        const parsed = JSON.parse(savedDocs);
-        if (parsed.length > 0) {
-          setActiveDocs(parsed);
-          if (savedCurrent) {
+        const parsed: unknown = JSON.parse(savedDocs);
+        const restoredDocs: WorkspaceDoc[] = Array.isArray(parsed)
+          ? parsed.filter((doc): doc is WorkspaceDoc => Boolean(doc) && typeof doc.id === "string" && typeof doc.name === "string" && typeof doc.url === "string")
+          : [];
+        if (restoredDocs.length > 0) {
+          setActiveDocs(restoredDocs);
+          if (savedCurrent && restoredDocs.some((doc) => doc.id === savedCurrent)) {
             setCurrentDocId(savedCurrent);
           } else {
-            setCurrentDocId(parsed[0].id);
+            setCurrentDocId(restoredDocs[0].id);
           }
         }
       } catch (e) {}
@@ -63,8 +66,11 @@ export default function Home() {
 
   // Save session state
   useEffect(() => {
-    if (activeDocs.length > 0) {
-      localStorage.setItem("paperr_active_docs", JSON.stringify(activeDocs));
+    // File objects cannot survive JSON serialization. Persist remote/library PDFs
+    // only; keeping a serialized `{}` for a local File caused a broken session on refresh.
+    const restorableDocs = activeDocs.filter((doc): doc is WorkspaceDoc & { url: string } => typeof doc.url === "string");
+    if (restorableDocs.length > 0) {
+      localStorage.setItem("paperr_active_docs", JSON.stringify(restorableDocs));
     } else {
       localStorage.removeItem("paperr_active_docs");
     }

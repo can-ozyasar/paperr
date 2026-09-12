@@ -7,7 +7,7 @@ import { useTheme } from "next-themes";
 
 export type NavTab = "reader" | "vocab" | "graph" | "sync";
 
-export type WorkspaceDoc = { id: string; name: string; url?: any };
+export type WorkspaceDoc = { id: string; name: string; url?: string | File };
 
 export function Sidebar({
   activeTab,

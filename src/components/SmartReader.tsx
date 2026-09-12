@@ -4,10 +4,10 @@ import React, { useState, useEffect, useRef } from "react";
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
-import { translateWord, simplifyText, findInPaper } from "@/lib/api";
+import { translateText, translateWord, simplifyText } from "@/lib/api";
 import { uploadPdfToGitHub, fetchPdfsFromGitHub } from "@/lib/github";
 import { extractPdfText } from "@/lib/pdfUtils";
-import { localXRay } from "@/lib/nlpUtils";
+import { localRadarSearch, localXRay, type PdfPage } from "@/lib/nlpUtils";
 import { toast } from "sonner";
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, FileText, X, Hand, MousePointer2, Cloud, Highlighter, Plus, Minus, Maximize2, Move, Crop, Sparkles, Radar, Search, Target, Zap } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -133,10 +133,15 @@ export function SmartReader({
   // X-Ray State
   const [isXRayOpen, setIsXRayOpen] = useState(false);
   const [isXRayScanning, setIsXRayScanning] = useState(false);
-  const [xRayResults, setXRayResults] = useState<{title: string, pageNumber: number, text: string, score?: number}[] | null>(null);
+  const [xRayResults, setXRayResults] = useState<{title?: string, pageNumber: number, text: string, score?: number}[] | null>(null);
   const [xRayHighlightMode, setXRayHighlightMode] = useState(false);
 
   const markInstanceRef = useRef<any>(null);
+  const extractedTextRef = useRef<{ documentId: string; pages: PdfPage[] } | null>(null);
+  const analysisRunRef = useRef(0);
+  const radarRunRef = useRef(0);
+  const xRayRunRef = useRef(0);
+  const activeDocIdRef = useRef<string | null>(null);
   
   const scaleRef = useRef(scale);
   useEffect(() => {
@@ -148,6 +153,34 @@ export function SmartReader({
   useEffect(() => {
     fetchPdfsFromGitHub().then(setGithubPdfs).catch(() => {});
   }, []);
+
+  // A document's text is immutable during a reader session. Keeping it in memory
+  // avoids reparsing a potentially large PDF for every Radar/X-Ray action.
+  useEffect(() => {
+    activeDocIdRef.current = currentDoc?.id ?? null;
+    analysisRunRef.current += 1;
+    radarRunRef.current += 1;
+    xRayRunRef.current += 1;
+    extractedTextRef.current = null;
+    setRadarResults(null);
+    setXRayResults(null);
+    setActiveRadarQuote(null);
+    setXRayHighlightMode(false);
+    setIsRadarScanning(false);
+    setIsXRayScanning(false);
+  }, [currentDoc?.id]);
+
+  const getDocumentText = async (): Promise<PdfPage[]> => {
+    if (!pdfFile || !currentDoc?.id) throw new Error("Önce bir PDF açın.");
+    const cachedText = extractedTextRef.current;
+    if (cachedText && cachedText.documentId === currentDoc.id) return cachedText.pages;
+    const documentId = currentDoc.id;
+    const pages = await extractPdfText(pdfFile);
+    const usefulPages = pages.filter((page) => page.text.trim().length > 20);
+    if (!usefulPages.length) throw new Error("PDF'de analiz edilebilir seçilebilir metin bulunamadı.");
+    if (activeDocIdRef.current === documentId) extractedTextRef.current = { documentId, pages: usefulPages };
+    return usefulPages;
+  };
 
   // Spacebar toggle for Pan Mode
   useEffect(() => {
@@ -334,8 +367,13 @@ export function SmartReader({
     try {
       let resText = "";
       if (action === "translate") {
-        const res = await translateWord(targetText, context);
-        resText = res.meaning;
+        const wordCount = targetText.trim().split(/\s+/).filter(Boolean).length;
+        if (wordCount <= 3) {
+          const res = await translateWord(targetText, context);
+          resText = res.meaning;
+        } else {
+          resText = await translateText(targetText);
+        }
       } else {
         const res = await simplifyText(targetText);
         resText = res;
@@ -544,41 +582,48 @@ export function SmartReader({
   }, [activeRadarQuote, xRayHighlightMode]);
 
   const handleRadarSearch = async (queryOverride?: string) => {
-    const query = queryOverride || radarQuery;
+    const query = (queryOverride || radarQuery).trim();
     if (!query || !pdfFile) return;
 
+    const run = ++radarRunRef.current;
+    const session = analysisRunRef.current;
+    const documentId = currentDoc?.id;
     setIsRadarScanning(true);
     setRadarResults(null);
     try {
-      const textArray = await extractPdfText(pdfFile);
-      const results = await findInPaper(query, textArray);
+      const textArray = await getDocumentText();
+      const results = localRadarSearch(query, textArray).map(({ pageNumber, text }) => ({ pageNumber, quote: text }));
+      // Ignore a late result when the user has changed documents or started a newer search.
+      if (run !== radarRunRef.current || session !== analysisRunRef.current || activeDocIdRef.current !== documentId) return;
       setRadarResults(results);
       
       if (results.length > 0) {
         setPageNumber(results[0].pageNumber);
         setActiveRadarQuote(results[0].quote);
       } else {
-        toast.info("Bu bilgiye makalede ulaşılamadı.");
+        toast.info("Bu sorgu için makalede doğrulanabilir bir eşleşme bulunamadı.");
       }
     } catch (error: any) {
       toast.error(error.message || "Radar taraması başarısız oldu.");
     } finally {
-      setIsRadarScanning(false);
+      if (run === radarRunRef.current) setIsRadarScanning(false);
     }
   };
 
   const handleXRayScan = async () => {
     if (!pdfFile) return;
+    const run = ++xRayRunRef.current;
+    const session = analysisRunRef.current;
+    const documentId = currentDoc?.id;
     setIsXRayScanning(true);
     setXRayResults(null);
     setXRayHighlightMode(false);
     try {
-      const textArray = await extractPdfText(pdfFile);
+      const textArray = await getDocumentText();
       const results = localXRay(textArray);
-      
-      await new Promise(r => setTimeout(r, 600));
+      if (run !== xRayRunRef.current || session !== analysisRunRef.current || activeDocIdRef.current !== documentId) return;
 
-      setXRayResults(results as any);
+      setXRayResults(results);
       setXRayHighlightMode(true); // Enable PDF highlighting
       
       if (results.length > 0) {
@@ -591,7 +636,7 @@ export function SmartReader({
     } catch (error: any) {
       toast.error(error.message || "X-Ray taraması başarısız oldu.");
     } finally {
-      setIsXRayScanning(false);
+      if (run === xRayRunRef.current) setIsXRayScanning(false);
     }
   };
 

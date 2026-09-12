@@ -69,8 +69,8 @@ const saveToVocabulary = (word: string, meaning: string, etymology?: string, con
 /**
  * Helper to call Gemini API
  */
-const callGemini = async (prompt: string, aiToken: string): Promise<string> => {
-  const model = "gemini-3.5-flash-lite"; // Updated model
+const callGemini = async (prompt: string, aiToken: string, maxOutputTokens?: number): Promise<string> => {
+  const model = "gemini-1.5-flash"; // Fixed correct Gemini 1.5 model
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${aiToken}`;
   
   const response = await fetch(url, {
@@ -78,7 +78,10 @@ const callGemini = async (prompt: string, aiToken: string): Promise<string> => {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.3 }
+      generationConfig: {
+        temperature: 0.1,
+        ...(maxOutputTokens ? { maxOutputTokens } : {}),
+      }
     })
   });
 
@@ -88,7 +91,59 @@ const callGemini = async (prompt: string, aiToken: string): Promise<string> => {
   }
 
   const data = await response.json();
-  return data.candidates[0].content.parts[0].text;
+  const text = data.candidates?.[0]?.content?.parts?.map((part: { text?: string }) => part.text || "").join("").trim();
+  if (!text) throw new Error("Yapay zeka boş bir yanıt döndürdü.");
+  return text;
+};
+
+/**
+ * Translates a selected sentence or paragraph without treating it as a
+ * dictionary lookup. Keeping this separate from translateWord prevents the
+ * model from returning only a definition for the first word of a selection.
+ */
+export const translateText = async (text: string): Promise<string> => {
+  const cleanText = text.trim();
+  if (!cleanText) return "";
+
+  const cacheKey = generateKey(cleanText, "translation_full_v2");
+  const cached = getFromCache(cacheKey);
+  if (cached) return cached;
+
+  const aiToken = typeof window !== "undefined" ? localStorage.getItem("paperr_ai_token") : null;
+  if (!aiToken) {
+    return "Cümle ve paragraf çevirisi için Bulut sekmesinden geçerli bir Gemini API anahtarı ekleyin.";
+  }
+
+  const prompt = `You are a professional English-to-Turkish academic translator.
+Translate the ENTIRE source text below into natural, accurate Turkish.
+
+Rules:
+- Translate every sentence, clause, number, citation, and parenthetical expression; do not summarize, shorten, explain, or omit anything.
+- Preserve paragraph breaks, lists, and the original order.
+- Return only the Turkish translation. Do not add a heading, quotation marks, notes, or Markdown.
+
+SOURCE TEXT START
+${cleanText}
+SOURCE TEXT END`;
+
+  try {
+    const translation = await callGemini(prompt, aiToken, 4096);
+    // A one-line answer for a multi-sentence selection is almost always a
+    // summary. Retry once with an explicit completeness check instead of
+    // presenting a misleading partial translation.
+    const sourceSentences = (cleanText.match(/[.!?]+/g) || []).length;
+    const translatedSentences = (translation.match(/[.!?]+/g) || []).length;
+    if (sourceSentences >= 3 && translatedSentences === 0) {
+      const retry = await callGemini(`${prompt}\n\nYour previous response was incomplete. Return the complete Turkish translation of every sentence now.`, aiToken, 4096);
+      saveToCache(cacheKey, retry);
+      return retry;
+    }
+    saveToCache(cacheKey, translation);
+    return translation;
+  } catch (error: unknown) {
+    console.error("Gemini Full Translation Error", error);
+    throw new Error(error instanceof Error ? error.message : "Çeviri yapılamadı.");
+  }
 };
 
 /**
@@ -114,15 +169,17 @@ export const translateWord = async (word: string, context?: string): Promise<{ m
 
   if (aiToken) {
     try {
-      const prompt = `Sen uzman bir çevirmen ve yerelleştirme (localization) uzmanısın. Bana şu kelimenin/cümlenin Türkçe çevirisini ve etimolojisini (türünü) JSON formatında dön. Başka hiçbir açıklama yapma, sadece JSON dön. Lütfen kelimesi kelimesine (kitabi) çeviri yapmaktan kaçın; bağlama en uygun, en doğal ve ana dili Türkçe olan birinin kullanacağı kaliteli tam karşılıkları ver.
+      const prompt = `Sen uzman bir çevirmen ve akademisyensin. Görevin verilen İngilizce kelimenin veya cümlenin en doğru, bağlama en uygun TÜRKÇE çevirisini yapmaktır.
+Asla kelimesi kelimesine (Google Translate gibi) robotik çeviri yapma; Türkçe dil bilgisi kurallarına ve bağlama tam oturan akademik/profesyonel bir karşılık ver.
 
 Kelime/Cümle: "${cleanWord}"
 İçinde geçtiği bağlam (context): "${context || 'Yok'}"
 
+Sadece JSON formatında çıktı ver. Başka hiçbir kelime veya markdown bloğu kullanma.
 Beklenen JSON Formatı:
 {
-  "meaning": "Türkçe anlamı (bağlama ve doğal kullanıma en uygun olan)",
-  "etymology": "Kelimenin türü (isim, sıfat vs) veya kökeni kısa bilgi"
+  "meaning": "Bağlama en uygun, en doğal TÜRKÇE anlamı veya tam çevirisi",
+  "etymology": "Kelimenin türü (isim, sıfat, fiil) veya kökeni (örn: Latince kökenli)"
 }`;
       
       const rawResponse = await callGemini(prompt, aiToken);
