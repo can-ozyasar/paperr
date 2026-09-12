@@ -142,6 +142,7 @@ export function SmartReader({
   const radarRunRef = useRef(0);
   const xRayRunRef = useRef(0);
   const activeDocIdRef = useRef<string | null>(null);
+  const highlightRenderRef = useRef(0);
   
   const scaleRef = useRef(scale);
   useEffect(() => {
@@ -513,7 +514,9 @@ export function SmartReader({
   };
 
   const handlePageRenderSuccess = () => {
+    const renderId = ++highlightRenderRef.current;
     setTimeout(() => {
+      if (renderId !== highlightRenderRef.current) return;
       const textLayer = docRef.current?.querySelector('.react-pdf__Page__textContent');
       if (!textLayer) return;
 
@@ -523,53 +526,50 @@ export function SmartReader({
       }
       markInstanceRef.current = new Mark(textLayer as HTMLElement);
 
-      // 1. Active quote (from clicking a sidebar item): Green highlight + scroll
-      if (activeRadarQuote) {
-        const sentences = activeRadarQuote.match(/[^.!?]+[.!?]+/g) || [activeRadarQuote];
-        sentences.forEach((sentence, index) => {
-          const cleanSentence = sentence.trim();
-          if (cleanSentence.length > 15) {
-            markInstanceRef.current.mark(cleanSentence, {
-              accuracy: "partially",
-              separateWordSearch: false,
-              acrossElements: true,
-              ignorePunctuation: [":", ";", ",", ".", "-", "–", "—", "(", ")", "\"", "'"],
-              className: "radar-active-highlight",
-              done: () => {
-                // Only scroll for the first sentence
-                if (index === 0) {
-                  const highlighted = textLayer.querySelector('mark.radar-active-highlight');
-                  if (highlighted && scrollRef.current) {
-                    highlighted.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  }
-                }
-              }
-            });
-          }
+      const markExcerpt = (excerpt: string, className: string, shouldScroll = false) => {
+        const exactText = excerpt.replace(/\u00ad/g, "").replace(/\s+/g, " ").trim();
+        if (exactText.length < 20) return;
+        const options = {
+          accuracy: "exactly" as const,
+          separateWordSearch: false,
+          acrossElements: true,
+          ignoreJoiners: true,
+          ignorePunctuation: [":", ";", ",", ".", "-", "–", "—", "(", ")", "\"", "'", "[", "]"],
+          className,
+          done: (marks: number) => {
+            if (marks > 0 && shouldScroll) {
+              textLayer.querySelector(`mark.${className}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+            }
+            // A PDF's visual text layer can contain a line-break hyphen that
+            // makes full-paragraph matching impossible. In that case, preserve
+            // meaning by highlighting complete sentences only—never a partial
+            // word sequence from the middle of a sentence.
+            if (marks === 0) {
+              const sentences = exactText.match(/[^.!?]+[.!?]+/g) || [];
+              sentences.filter((sentence) => sentence.trim().length >= 35).forEach((sentence) => {
+                markInstanceRef.current.mark(sentence.trim(), { ...options, done: undefined });
+              });
+            }
+          },
+        };
+        markInstanceRef.current.mark(exactText, options);
+      };
+
+      const activeXRayResult = xRayResults?.find((result) => result.text === activeRadarQuote);
+      // X-Ray always uses the source paragraph itself. `exactly` is crucial:
+      // the prior partial matching could begin at an unrelated word and make a
+      // recommendation look nonsensical.
+      if (xRayHighlightMode && xRayResults) {
+        xRayResults.filter((result) => result.pageNumber === pageNumber).forEach((result) => {
+          const isActive = result.text === activeRadarQuote;
+          markExcerpt(result.text, isActive ? "xray-active-highlight" : "xray-highlight", isActive);
         });
       }
 
-      // 2. X-Ray Mode: Highlight ALL x-ray chunks on this page with amber/orange
-      if (xRayHighlightMode && xRayResults) {
-        const pageResults = xRayResults.filter(r => r.pageNumber === pageNumber && r.text !== activeRadarQuote);
-        if (pageResults.length > 0) {
-          pageResults.forEach(result => {
-            // Split long 80-word chunks into smaller sentences for robust mark.js matching
-            const sentences = result.text.match(/[^.!?]+[.!?]+/g) || [result.text];
-            sentences.forEach(sentence => {
-              const cleanSentence = sentence.trim();
-              if (cleanSentence.length > 15) {
-                markInstanceRef.current.mark(cleanSentence, {
-                  accuracy: "partially",
-                  separateWordSearch: false,
-                  acrossElements: true,
-                  ignorePunctuation: [":", ";", ",", ".", "-", "–", "—", "(", ")", "\"", "'"],
-                  className: "xray-highlight",
-                });
-              }
-            });
-          });
-        }
+      // Radar remains a separate, green targeted-search state. Do not let it
+      // override the orange X-Ray paragraph that the user is currently reading.
+      if (activeRadarQuote && !activeXRayResult) {
+        markExcerpt(activeRadarQuote, "radar-active-highlight", true);
       }
     }, 350);
   };

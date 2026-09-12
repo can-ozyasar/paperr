@@ -25,35 +25,48 @@ const sectionForHeading = (line: string): SectionLabel | null => {
 };
 const splitSentences = (text: string): string[] => (normalizeWhitespace(text).match(/[^.!?]+(?:[.!?]+|$)/g) || [text]).map(normalizeWhitespace).filter(Boolean);
 
-/** Builds short, exact excerpts. The output is never invented, so it can also be highlighted in the PDF. */
+/**
+ * Builds paragraph-sized, exact excerpts. X-Ray uses these same strings to
+ * mark the PDF, so every recommended item starts and ends at a natural reading
+ * boundary instead of in the middle of an idea.
+ */
 const chunkText = (pages: PdfPage[]): TextChunk[] => {
   const chunks: TextChunk[] = [];
   for (const page of pages) {
     const text = page.text.trim();
     if (!text) continue;
-    const lines = text.includes("\n") ? text.split(/\n+/) : [text];
+    const paragraphs = text.includes("\n") ? text.split(/\n\s*\n+/) : [text];
     let section: SectionLabel = page.pageNumber === 1 ? "abstract" : "unknown";
-    let buffer: string[] = [];
-    let words = 0;
-    const push = () => {
-      const excerpt = normalizeWhitespace(buffer.join(" "));
-      if (excerpt.length >= 40) chunks.push({ pageNumber: page.pageNumber, text: excerpt, section });
-      buffer = []; words = 0;
-    };
-    const addSentence = (sentence: string) => {
-      const count = sentence.split(/\s+/).length;
-      if (words > 0 && words + count > 85) push();
-      buffer.push(sentence); words += count;
-      if (words >= 55) push();
-    };
-    for (const rawLine of lines) {
-      const line = normalizeWhitespace(rawLine);
-      if (!line) continue;
-      const nextSection = sectionForHeading(line);
-      if (nextSection) { push(); section = nextSection; continue; }
-      splitSentences(line).forEach(addSentence);
+    for (const rawParagraph of paragraphs) {
+      const paragraphLines = rawParagraph.split(/\n+/).map(normalizeWhitespace).filter(Boolean);
+      const heading = paragraphLines[0] ? sectionForHeading(paragraphLines[0]) : null;
+      if (heading) section = heading;
+      const paragraph = normalizeWhitespace((heading ? paragraphLines.slice(1) : paragraphLines).join(" "));
+      if (!paragraph) continue;
+      const nextSection = sectionForHeading(paragraph);
+      if (nextSection) { section = nextSection; continue; }
+
+      const sentences = splitSentences(paragraph);
+      let excerpt: string[] = [];
+      let wordCount = 0;
+      const pushExcerpt = () => {
+        const text = normalizeWhitespace(excerpt.join(" "));
+        if (text.length >= 40) chunks.push({ pageNumber: page.pageNumber, text, section });
+        excerpt = [];
+        wordCount = 0;
+      };
+
+      // A normal academic paragraph is retained as one unit. Exceptionally long
+      // paragraphs are split only between complete sentences, never at 55-word
+      // sliding-window boundaries.
+      for (const sentence of sentences) {
+        const sentenceWords = sentence.split(/\s+/).length;
+        if (wordCount > 0 && wordCount + sentenceWords > 170) pushExcerpt();
+        excerpt.push(sentence);
+        wordCount += sentenceWords;
+      }
+      pushExcerpt();
     }
-    push();
   }
   return chunks;
 };

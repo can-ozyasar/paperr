@@ -30,11 +30,20 @@ export async function extractPdfText(urlOrData: string | ArrayBuffer): Promise<{
           lines.push({ y, x, parts: [{ x, text: item.str }] });
         }
       }
-      const cleanText = lines
+      const orderedLines = lines
         .sort((a, b) => b.y - a.y || a.x - b.x)
-        .map((line) => line.parts.sort((a, b) => a.x - b.x).map((part) => part.text).join(" ").replace(/\s+/g, " ").trim())
-        .filter(Boolean)
-        .join("\n");
+        .map((line) => ({
+          y: line.y,
+          text: line.parts.sort((a, b) => a.x - b.x).map((part) => part.text).join(" ").replace(/\s+/g, " ").trim(),
+        }))
+        .filter((line) => Boolean(line.text));
+      const gaps = orderedLines.slice(1).map((line, index) => Math.abs(orderedLines[index].y - line.y)).filter((gap) => gap > 0).sort((a, b) => a - b);
+      const normalLineGap = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 0;
+      const cleanText = orderedLines.map((line, index) => {
+        const previous = orderedLines[index - 1];
+        const isParagraphBreak = previous && normalLineGap > 0 && Math.abs(previous.y - line.y) > normalLineGap * 1.55;
+        return `${isParagraphBreak ? "\n" : ""}${line.text}`;
+      }).join("\n");
       if (!cleanText) throw new Error("PDF'de seçilebilir metin bulunamadı.");
       extractedText.push({ pageNumber: i, text: cleanText });
     }

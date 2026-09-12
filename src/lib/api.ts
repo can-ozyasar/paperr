@@ -66,11 +66,39 @@ const saveToVocabulary = (word: string, meaning: string, etymology?: string, con
   }
 };
 
-/**
- * Helper to call Gemini API
- */
+const PREFERRED_GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-3.5-flash"];
+const modelByApiKey = new Map<string, Promise<string>>();
+
+type GeminiModel = { name: string; supportedGenerationMethods?: string[] };
+
+/** Finds a text-generation model that the current API key can actually use. */
+const resolveGeminiModel = (aiToken: string): Promise<string> => {
+  const cached = modelByApiKey.get(aiToken);
+  if (cached) return cached;
+
+  const resolution = (async () => {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${aiToken}`);
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      throw new Error(payload?.error?.message || "Gemini model listesi alınamadı. API anahtarını kontrol edin.");
+    }
+    const payload = await response.json() as { models?: GeminiModel[] };
+    const available = (payload.models || []).filter((model) => model.supportedGenerationMethods?.includes("generateContent"));
+    const selected = PREFERRED_GEMINI_MODELS.find((preferred) => available.some((model) => model.name === `models/${preferred}`))
+      ?? available.find((model) => /flash/i.test(model.name))?.name.replace(/^models\//, "")
+      ?? available[0]?.name.replace(/^models\//, "");
+    if (!selected) throw new Error("Bu API anahtarının generateContent kullanabilen bir Gemini modeline erişimi yok.");
+    return selected;
+  })();
+
+  modelByApiKey.set(aiToken, resolution);
+  resolution.catch(() => modelByApiKey.delete(aiToken));
+  return resolution;
+};
+
+/** Helper to call Gemini's GenerateContent API. */
 const callGemini = async (prompt: string, aiToken: string, maxOutputTokens?: number): Promise<string> => {
-  const model = "gemini-1.5-flash"; // Fixed correct Gemini 1.5 model
+  const model = await resolveGeminiModel(aiToken);
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${aiToken}`;
   
   const response = await fetch(url, {
@@ -167,19 +195,19 @@ export const translateWord = async (word: string, context?: string): Promise<{ m
   
   const aiToken = typeof window !== "undefined" ? localStorage.getItem("paperr_ai_token") : null;
 
+  let aiError: string | null = null;
   if (aiToken) {
     try {
-      const prompt = `Sen uzman bir çevirmen ve akademisyensin. Görevin verilen İngilizce kelimenin veya cümlenin en doğru, bağlama en uygun TÜRKÇE çevirisini yapmaktır.
-Asla kelimesi kelimesine (Google Translate gibi) robotik çeviri yapma; Türkçe dil bilgisi kurallarına ve bağlama tam oturan akademik/profesyonel bir karşılık ver.
+      const prompt = `You are an expert English-to-Turkish academic translator.
+Translate the supplied term into its most natural Turkish equivalent for the given context. Do not provide a literal or robotic translation.
 
-Kelime/Cümle: "${cleanWord}"
-İçinde geçtiği bağlam (context): "${context || 'Yok'}"
+TERM: "${cleanWord}"
+CONTEXT: "${context || "No additional context"}"
 
-Sadece JSON formatında çıktı ver. Başka hiçbir kelime veya markdown bloğu kullanma.
-Beklenen JSON Formatı:
+Return valid JSON only, with no Markdown or surrounding explanation:
 {
-  "meaning": "Bağlama en uygun, en doğal TÜRKÇE anlamı veya tam çevirisi",
-  "etymology": "Kelimenin türü (isim, sıfat, fiil) veya kökeni (örn: Latince kökenli)"
+  "meaning": "the natural Turkish translation",
+  "etymology": "a concise part-of-speech or origin note in Turkish"
 }`;
       
       const rawResponse = await callGemini(prompt, aiToken);
@@ -195,8 +223,9 @@ Beklenen JSON Formatı:
       saveToCache(cacheKey, JSON.stringify(result));
       saveToVocabulary(cleanWord, result.meaning, result.etymology, context);
       return result;
-    } catch (e) {
+    } catch (e: unknown) {
       console.error("Gemini Translation Error", e);
+      aiError = e instanceof Error ? e.message : "Bilinmeyen Gemini hatası";
     }
   }
 
@@ -221,7 +250,7 @@ Beklenen JSON Formatı:
     console.error("Dictionary API Error", e);
   }
 
-  return { meaning: aiToken ? `Çeviri yapılamadı (API Hatası).` : `Cümle çevirisi veya Türkçe kelimeler için lütfen 'Bulut' sekmesinden ücretsiz Gemini API anahtarınızı ekleyin.` };
+  return { meaning: aiToken ? `Çeviri servisi hatası: ${aiError || "Yanıt alınamadı."}` : `Cümle çevirisi veya Türkçe kelimeler için lütfen 'Bulut' sekmesinden ücretsiz Gemini API anahtarınızı ekleyin.` };
 };
 
 /**
@@ -274,8 +303,8 @@ export const analyzeImage = async (base64Image: string): Promise<string> => {
   }
 
   try {
-    const prompt = "Sen uzman bir bilim insanı ve akademisyensin. Lütfen bu görseli (grafik, tablo veya figür olabilir) detaylı bir şekilde analiz et ve akademik bir dille ancak anlaşılır şekilde Türkçe olarak açıkla. Görseldeki ana bulguları, eksenleri, trendleri veya tablo verilerini madde madde veya akıcı bir paragraf halinde sun. Sadece analizi yaz, başka giriş cümlesi kullanma.";
-    const model = "gemini-1.5-pro"; // Use 1.5 pro for vision capabilities
+    const prompt = "You are an expert academic researcher. Analyze this figure, chart, table, or image clearly and accurately. Explain the main findings, axes, trends, and important values in Turkish. Return only the analysis, without an introduction or Markdown heading.";
+    const model = await resolveGeminiModel(aiToken);
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${aiToken}`;
     
     const base64Content = base64Image.includes(',') ? base64Image.split(',')[1] : base64Image;
