@@ -66,14 +66,16 @@ const saveToVocabulary = (word: string, meaning: string, etymology?: string, con
   }
 };
 
-const PREFERRED_GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-3.5-flash"];
+// Gemini now directs new Developer API users to 3.5 Flash. Keep older Flash
+// versions only as fallbacks for existing keys/projects that still expose them.
+const PREFERRED_GEMINI_MODELS = ["gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite"];
 const modelByApiKey = new Map<string, Promise<string>>();
 
 type GeminiModel = { name: string; supportedGenerationMethods?: string[] };
 
 /** Finds a text-generation model that the current API key can actually use. */
-const resolveGeminiModel = (aiToken: string): Promise<string> => {
-  const cached = modelByApiKey.get(aiToken);
+const resolveGeminiModel = (aiToken: string, excludedModels: string[] = []): Promise<string> => {
+  const cached = excludedModels.length === 0 ? modelByApiKey.get(aiToken) : undefined;
   if (cached) return cached;
 
   const resolution = (async () => {
@@ -83,7 +85,7 @@ const resolveGeminiModel = (aiToken: string): Promise<string> => {
       throw new Error(payload?.error?.message || "Gemini model listesi alınamadı. API anahtarını kontrol edin.");
     }
     const payload = await response.json() as { models?: GeminiModel[] };
-    const available = (payload.models || []).filter((model) => model.supportedGenerationMethods?.includes("generateContent"));
+    const available = (payload.models || []).filter((model) => model.supportedGenerationMethods?.includes("generateContent") && !excludedModels.includes(model.name.replace(/^models\//, "")));
     const selected = PREFERRED_GEMINI_MODELS.find((preferred) => available.some((model) => model.name === `models/${preferred}`))
       ?? available.find((model) => /flash/i.test(model.name))?.name.replace(/^models\//, "")
       ?? available[0]?.name.replace(/^models\//, "");
@@ -91,17 +93,16 @@ const resolveGeminiModel = (aiToken: string): Promise<string> => {
     return selected;
   })();
 
-  modelByApiKey.set(aiToken, resolution);
-  resolution.catch(() => modelByApiKey.delete(aiToken));
+  if (excludedModels.length === 0) {
+    modelByApiKey.set(aiToken, resolution);
+    resolution.catch(() => modelByApiKey.delete(aiToken));
+  }
   return resolution;
 };
 
 /** Helper to call Gemini's GenerateContent API. */
 const callGemini = async (prompt: string, aiToken: string, maxOutputTokens?: number): Promise<string> => {
-  const model = await resolveGeminiModel(aiToken);
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${aiToken}`;
-  
-  const response = await fetch(url, {
+  const makeRequest = (model: string) => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${aiToken}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -113,9 +114,29 @@ const callGemini = async (prompt: string, aiToken: string, maxOutputTokens?: num
     })
   });
 
+  let model = await resolveGeminiModel(aiToken);
+  let response = await makeRequest(model);
+
   if (!response.ok) {
-    const err = await response.json();
-    throw new Error(err.error?.message || "Gemini API Hatası");
+    let errorPayload: { error?: { message?: string } } | null = null;
+    try { errorPayload = await response.json(); } catch { /* Use the generic error below. */ }
+    const message = errorPayload?.error?.message || "Gemini API Hatası";
+    if (/no longer available|not found|not supported/i.test(message)) {
+      // Model availability may differ between API projects and can change
+      // without notice. Remove the stale selection and retry the next model
+      // advertised by this exact API key once.
+      modelByApiKey.delete(aiToken);
+      const fallbackModel = await resolveGeminiModel(aiToken, [model]);
+      response = await makeRequest(fallbackModel);
+      if (response.ok) {
+        // The retry response is handled below just like the original response.
+      } else {
+        const fallbackPayload = await response.json().catch(() => null);
+        throw new Error(fallbackPayload?.error?.message || message);
+      }
+    } else {
+      throw new Error(message);
+    }
   }
 
   const data = await response.json();
